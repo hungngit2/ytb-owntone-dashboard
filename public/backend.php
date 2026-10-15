@@ -101,6 +101,16 @@ define('PLAYBACK_LOCK_FILE', '/mnt/appsrv/ytb-owntone/data/playback.lock');
 if (!defined('MAX_CONCURRENT_YTDLP')) {
     define('MAX_CONCURRENT_YTDLP', 5);
 }
+if (!defined('AIRPLAY_RECONCILE_ENABLED')) {
+    define('AIRPLAY_RECONCILE_ENABLED', true);
+}
+if (!defined('SPEAKER_LEFT_NAME')) {
+    define('SPEAKER_LEFT_NAME', '');
+}
+if (!defined('SPEAKER_RIGHT_NAME')) {
+    define('SPEAKER_RIGHT_NAME', '');
+}
+define('AIRPLAY_COOLDOWN_FILE', '/mnt/appsrv/ytb-owntone/data/owntone_airplay_last_attempt.txt');
 // A bare "ffmpeg" is NOT a safe pkill/pgrep pattern on this host: it also
 // runs Jellyfin, whose own ffmpeg processes (transcoding, thumbnail
 // generation) run continuously and match "ffmpeg" as a plain substring
@@ -1709,31 +1719,39 @@ function owntone_put_json(string $path, array $data): void
     curl_close($ch);
 }
 
-function restart_r1_speaker_services(): void
+function restart_r1_speaker_service(string $ip): void
 {
-    $speakers = ['10.0.1.1', '10.0.1.2'];
-    foreach ($speakers as $ip) {
-        @shell_exec("adb connect {$ip}:5555 2>&1");
-        @shell_exec("adb -s {$ip}:5555 shell \"am force-stop com.autodlna || true\" 2>&1");
-        @shell_exec("adb -s {$ip}:5555 shell \"am force-stop com.example.echoservice || true\" 2>&1");
-    }
+    @shell_exec("adb connect {$ip}:5555 2>&1");
+    @shell_exec("adb -s {$ip}:5555 shell \"am force-stop com.autodlna || true\" 2>&1");
+    @shell_exec("adb -s {$ip}:5555 shell \"am force-stop com.example.echoservice || true\" 2>&1");
 }
 
-function check_and_manage_airplay_outputs(): void
+function match_speaker_by_config(array $output): ?string
 {
-    $outputsData = owntone_get('/api/outputs');
-    $outputs = $outputsData['outputs'] ?? [];
-    if (!is_array($outputs) || empty($outputs)) {
-        return;
+    if (SPEAKER_LEFT_NAME !== '') {
+        $name = strtolower($output['name'] ?? '');
+        if (strpos($name, strtolower(SPEAKER_LEFT_NAME)) !== false) {
+            return 'left';
+        }
     }
+    if (SPEAKER_RIGHT_NAME !== '') {
+        $name = strtolower($output['name'] ?? '');
+        if (strpos($name, strtolower(SPEAKER_RIGHT_NAME)) !== false) {
+            return 'right';
+        }
+    }
+    return null;
+}
 
+function detect_airplay_speakers(array $outputs): array
+{
     $airplayOutputs = array_filter($outputs, function ($o) {
         $type = strtolower($o['type'] ?? '');
         return strpos($type, 'airplay') !== false || strpos($type, 'raop') !== false;
     });
 
     if (empty($airplayOutputs)) {
-        $airplayOutputs = $outputs;
+        return ['left' => null, 'right' => null, 'airplay' => []];
     }
 
     $left = null;
@@ -1741,13 +1759,20 @@ function check_and_manage_airplay_outputs(): void
     $otherAirplay = [];
 
     foreach ($airplayOutputs as $o) {
-        $name = strtolower($o['name'] ?? '');
-        if (strpos($name, 'left') !== false) {
+        $configMatch = match_speaker_by_config($o);
+        if ($configMatch === 'left') {
             $left = $o;
-        } elseif (strpos($name, 'right') !== false) {
+        } elseif ($configMatch === 'right') {
             $right = $o;
         } else {
-            $otherAirplay[] = $o;
+            $name = strtolower($o['name'] ?? '');
+            if (SPEAKER_LEFT_NAME === '' && strpos($name, 'left') !== false) {
+                $left = $o;
+            } elseif (SPEAKER_RIGHT_NAME === '' && strpos($name, 'right') !== false) {
+                $right = $o;
+            } else {
+                $otherAirplay[] = $o;
+            }
         }
     }
 
@@ -1761,11 +1786,17 @@ function check_and_manage_airplay_outputs(): void
         $left = $otherAirplay[0];
     }
 
-    $hasTwo = ($left !== null && $right !== null);
-    $allAirplay = array_values($airplayOutputs);
-    $onlyOne = (count($allAirplay) === 1 || (!$hasTwo && count($allAirplay) === 1));
+    return ['left' => $left, 'right' => $right, 'airplay' => array_values($airplayOutputs)];
+}
 
-    $needsUpdate = false;
+function airplay_outputs_need_update(array $detected): bool
+{
+    $left = $detected['left'];
+    $right = $detected['right'];
+    $allAirplay = $detected['airplay'];
+    $hasTwo = ($left !== null && $right !== null);
+    $onlyOne = (count($allAirplay) === 1);
+
     if ($hasTwo) {
         $leftSelected = (bool) ($left['selected'] ?? false);
         $rightSelected = (bool) ($right['selected'] ?? false);
@@ -1773,81 +1804,123 @@ function check_and_manage_airplay_outputs(): void
         $rightChannels = strtolower($right['channels'] ?? $right['channel'] ?? '');
 
         if (!$leftSelected || !$rightSelected || $leftChannels !== 'left' || $rightChannels !== 'right') {
-            $needsUpdate = true;
+            return true;
         }
-    } elseif ($onlyOne || count($allAirplay) === 1) {
-        $device = $onlyOne ? ($left ?? $right ?? $allAirplay[0]) : $allAirplay[0];
+    } elseif ($onlyOne) {
+        $device = $left ?? $right ?? $allAirplay[0];
         $selected = (bool) ($device['selected'] ?? false);
         $channels = strtolower($device['channels'] ?? $device['channel'] ?? '');
 
         if (!$selected || ($channels !== '' && $channels !== 'unset')) {
-            $needsUpdate = true;
+            return true;
         }
     }
 
-    // Attempt to restart R1 speakers and correct outputs if configured incorrectly
-    if ($needsUpdate || count($airplayOutputs) < 2) {
-        $cooldownFile = sys_get_temp_dir() . '/owntone_airplay_last_attempt.txt';
+    return false;
+}
+
+function apply_airplay_output_settings(array $detected): void
+{
+    $left = $detected['left'];
+    $right = $detected['right'];
+    $allAirplay = $detected['airplay'];
+    $hasTwo = ($left !== null && $right !== null);
+    $onlyOne = (count($allAirplay) === 1);
+
+    if ($hasTwo) {
+        owntone_put_json('/api/outputs/' . $left['id'], ['selected' => true, 'channels' => 'left']);
+        owntone_put_json('/api/outputs/' . $right['id'], ['selected' => true, 'channels' => 'right']);
+    } elseif ($onlyOne) {
+        $device = $left ?? $right ?? $allAirplay[0];
+        owntone_put_json('/api/outputs/' . $device['id'], ['selected' => true, 'channels' => '']);
+    }
+}
+
+function find_missing_speaker_ips(array $detected): array
+{
+    $knownIps = ['10.0.1.1', '10.0.1.2'];
+    $foundNames = [];
+    foreach ($detected['airplay'] as $o) {
+        $foundNames[] = strtolower($o['name'] ?? '');
+    }
+
+    $missing = [];
+    foreach ($knownIps as $ip) {
+        $found = false;
+        foreach ($detected['airplay'] as $o) {
+            $name = strtolower($o['name'] ?? '');
+            if (strpos($name, $ip) !== false || strpos($o['name'] ?? '', $ip) !== false) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found && count($detected['airplay']) < 2) {
+            $missing[] = $ip;
+        }
+    }
+    return $missing;
+}
+
+function check_and_manage_airplay_outputs(): void
+{
+    if (!AIRPLAY_RECONCILE_ENABLED) {
+        return;
+    }
+
+    $outputsData = owntone_get('/api/outputs');
+    $outputs = $outputsData['outputs'] ?? [];
+    if (!is_array($outputs) || empty($outputs)) {
+        return;
+    }
+
+    $detected = detect_airplay_speakers($outputs);
+
+    if (empty($detected['airplay'])) {
+        return;
+    }
+
+    $needsUpdate = airplay_outputs_need_update($detected);
+
+    if ($needsUpdate || count($detected['airplay']) < 2) {
         $now = time();
-        if (file_exists($cooldownFile)) {
-            $lastAttempt = (int) file_get_contents($cooldownFile);
+        if (file_exists(AIRPLAY_COOLDOWN_FILE)) {
+            $lastAttempt = (int) file_get_contents(AIRPLAY_COOLDOWN_FILE);
             if ($now - $lastAttempt < 30) {
                 return;
             }
         }
-        file_put_contents($cooldownFile, (string) $now);
-        restart_r1_speaker_services();
-        
-        // Re-fetch outputs after wait to apply setting below
+
+        $player = owntone_get('/api/player');
+        $isPlaying = ($player['state'] ?? '') === 'play';
+
+        if ($isPlaying) {
+            if (!$needsUpdate) {
+                return;
+            }
+            apply_airplay_output_settings($detected);
+            return;
+        }
+
+        file_put_contents(AIRPLAY_COOLDOWN_FILE, (string) $now);
+
+        if (count($detected['airplay']) < 2) {
+            $missing = find_missing_speaker_ips($detected);
+            foreach ($missing as $ip) {
+                restart_r1_speaker_service($ip);
+            }
+        }
+
         sleep(2);
         $outputsData = owntone_get('/api/outputs');
         $outputs = $outputsData['outputs'] ?? [];
 
-        $airplayOutputs = array_filter($outputs, function ($o) {
-            $type = strtolower($o['type'] ?? '');
-            return strpos($type, 'airplay') !== false || strpos($type, 'raop') !== false;
-        });
+        $detected = detect_airplay_speakers($outputs);
 
-        if (empty($airplayOutputs)) {
-            $airplayOutputs = $outputs;
+        if (empty($detected['airplay'])) {
+            return;
         }
 
-        $left = null;
-        $right = null;
-        $otherAirplay = [];
-
-        foreach ($airplayOutputs as $o) {
-            $name = strtolower($o['name'] ?? '');
-            if (strpos($name, 'left') !== false) {
-                $left = $o;
-            } elseif (strpos($name, 'right') !== false) {
-                $right = $o;
-            } else {
-                $otherAirplay[] = $o;
-            }
-        }
-
-        if ($left === null && $right === null && count($airplayOutputs) === 2) {
-            $airplayList = array_values($airplayOutputs);
-            $left = $airplayList[0];
-            $right = $airplayList[1];
-        } elseif ($left !== null && $right === null && count($otherAirplay) === 1 && count($airplayOutputs) === 2) {
-            $right = $otherAirplay[0];
-        } elseif ($right !== null && $left === null && count($otherAirplay) === 1 && count($airplayOutputs) === 2) {
-            $left = $otherAirplay[0];
-        }
-
-        $hasTwo = ($left !== null && $right !== null);
-        $allAirplay = array_values($airplayOutputs);
-        $onlyOne = (count($allAirplay) === 1 || (!$hasTwo && count($allAirplay) === 1));
-
-        if ($hasTwo) {
-            owntone_put_json('/api/outputs/' . $left['id'], ['selected' => true, 'channels' => 'left']);
-            owntone_put_json('/api/outputs/' . $right['id'], ['selected' => true, 'channels' => 'right']);
-        } elseif ($onlyOne || count($allAirplay) === 1) {
-            $device = $onlyOne ? ($left ?? $right ?? $allAirplay[0]) : $allAirplay[0];
-            owntone_put_json('/api/outputs/' . $device['id'], ['selected' => true, 'channels' => '']);
-        }
+        apply_airplay_output_settings($detected);
     }
 }
 

@@ -493,5 +493,67 @@ assert_true(strpos($prefetchCmd, 'nohup') === 0, 'build_prefetch_stream_cmd star
 assert_true(strpos($prefetchCmd, 'https://youtu.be/dQw4w9WgXcQ') !== false, 'build_prefetch_stream_cmd includes escaped URL');
 assert_true(substr(trim($prefetchCmd), -1) === '&', 'build_prefetch_stream_cmd runs in background');
 
+$twoAirplayOutputs = [
+    ['id' => '1', 'name' => 'R1-Living', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'left'],
+    ['id' => '2', 'name' => 'R1-Bedroom', 'type' => 'RAOP', 'selected' => true, 'channels' => 'right'],
+];
+$detected = detect_airplay_speakers($twoAirplayOutputs);
+assert_true(count($detected['airplay']) === 2, 'detect_airplay_speakers finds both AirPlay/RAOP outputs');
+assert_true($detected['left'] !== null && $detected['right'] !== null, 'detect_airplay_speakers assigns L/R when exactly 2 AirPlay outputs and no name match');
+
+$mixedOutputs = [
+    ['id' => '1', 'name' => 'Computer', 'type' => 'ALSA', 'selected' => true],
+    ['id' => '2', 'name' => 'R1-Speaker', 'type' => 'AirPlay', 'selected' => false, 'channels' => ''],
+];
+$detectedMixed = detect_airplay_speakers($mixedOutputs);
+assert_true(count($detectedMixed['airplay']) === 1, 'detect_airplay_speakers filters out non-AirPlay outputs');
+assert_true($detectedMixed['left'] === null || $detectedMixed['right'] === null, 'detect_airplay_speakers does not create a pair from a single output');
+
+$noAirplay = [
+    ['id' => '1', 'name' => 'Computer', 'type' => 'ALSA', 'selected' => true],
+];
+$detectedNone = detect_airplay_speakers($noAirplay);
+assert_true(empty($detectedNone['airplay']), 'detect_airplay_speakers returns empty airplay list when no AirPlay outputs exist');
+assert_true($detectedNone['left'] === null && $detectedNone['right'] === null, 'detect_airplay_speakers does not fall back to non-AirPlay outputs');
+
+$namedOutputs = [
+    ['id' => '1', 'name' => 'My Left Speaker', 'type' => 'AirPlay', 'selected' => false, 'channels' => ''],
+    ['id' => '2', 'name' => 'My Right Speaker', 'type' => 'AirPlay', 'selected' => false, 'channels' => ''],
+];
+$detectedNamed = detect_airplay_speakers($namedOutputs);
+assert_true($detectedNamed['left']['id'] === '1', 'detect_airplay_speakers matches left speaker by name containing "left"');
+assert_true($detectedNamed['right']['id'] === '2', 'detect_airplay_speakers matches right speaker by name containing "right"');
+
+$correctPair = detect_airplay_speakers([
+    ['id' => '1', 'name' => 'Left', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'left'],
+    ['id' => '2', 'name' => 'Right', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'right'],
+]);
+assert_true(!airplay_outputs_need_update($correctPair), 'airplay_outputs_need_update is false when both are selected with correct channels');
+
+$wrongChannels = detect_airplay_speakers([
+    ['id' => '1', 'name' => 'Left', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'unset'],
+    ['id' => '2', 'name' => 'Right', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'right'],
+]);
+assert_true(airplay_outputs_need_update($wrongChannels), 'airplay_outputs_need_update is true when left channel is wrong');
+
+$notSelected = detect_airplay_speakers([
+    ['id' => '1', 'name' => 'Left', 'type' => 'AirPlay', 'selected' => false, 'channels' => 'left'],
+    ['id' => '2', 'name' => 'Right', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'right'],
+]);
+assert_true(airplay_outputs_need_update($notSelected), 'airplay_outputs_need_update is true when left speaker is not selected');
+
+$singleCorrect = detect_airplay_speakers([
+    ['id' => '1', 'name' => 'Speaker', 'type' => 'AirPlay', 'selected' => true, 'channels' => ''],
+]);
+assert_true(!airplay_outputs_need_update($singleCorrect), 'airplay_outputs_need_update is false for a correctly-configured single speaker');
+
+$singleWrong = detect_airplay_speakers([
+    ['id' => '1', 'name' => 'Speaker', 'type' => 'AirPlay', 'selected' => true, 'channels' => 'left'],
+]);
+assert_true(airplay_outputs_need_update($singleWrong), 'airplay_outputs_need_update is true for a single speaker with a channel set');
+
+$configOutput = ['id' => '1', 'name' => 'R1-LivingRoom', 'type' => 'AirPlay'];
+assert_true(match_speaker_by_config($configOutput) === null, 'match_speaker_by_config returns null when no SPEAKER_*_NAME is configured');
+
 echo "All backend helper tests passed.\n";
 
