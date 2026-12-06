@@ -313,13 +313,10 @@ class YtbOwntoneCard extends HTMLElement {
     const items = this._activeQueueItems();
     if (!items.length) { pane.innerHTML = '<div class="empty">No search results yet.</div>'; return; }
     const curVid = vidId(this._st && this._st.current && this._st.current.webpage_url);
-    pane.innerHTML = `<div class="row" style="justify-content:flex-start;padding:0 0 6px"><button class="pill sec" id="playall">Play all</button><button class="pill sec" id="saveall">Save all to playlist</button></div>
-      <div id="list">${items.map((it, i) => this._rowHtml(it, i, {
+    pane.innerHTML = `<div id="list">${items.map((it, i) => this._rowHtml(it, i, {
         cur: curVid && vidId(it.webpage_url) === curVid,
         buttons: [['next', 'Play next', 'mdi:playlist-play'], ['save', 'Add to playlist', 'mdi:playlist-plus'], ['up', 'Move up', 'mdi:arrow-up'], ['down', 'Move down', 'mdi:arrow-down']],
       })).join('')}</div>`;
-    pane.querySelector('#playall').onclick = () => items.length && this._playQueue(items, 0);
-    pane.querySelector('#saveall').onclick = () => this._saveToPlaylist(items);
     this._wire(pane.querySelector('#list'), (a, i) => {
       const it = items[i];
       if (a === 'play') this._playQueue(items, i);
