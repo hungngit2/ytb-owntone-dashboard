@@ -15,6 +15,16 @@ class YtbAuthError(YtbApiError):
     """Token rejected."""
 
 
+# Backend actions the Lovelace card may invoke through the websocket proxy.
+ALLOWED_ACTIONS = frozenset({
+    "api_state", "search", "resolve_url", "resolve_mix_playlist", "play_queue",
+    "owntone_pause", "owntone_resume", "stop", "seek", "owntone_volume",
+    "set_shuffle", "set_repeat", "set_auto_advance", "queue_play_next",
+    "queue_reorder", "playlists_list", "playlist_add_item", "playlist_add_items",
+    "playlist_set_items", "playlist_remove_item", "playlist_rename", "playlist_delete",
+})
+
+
 class YtbApiClient:
     def __init__(self, session: aiohttp.ClientSession, url: str, token: str) -> None:
         self._session = session
@@ -39,6 +49,11 @@ class YtbApiClient:
             return json.loads(text)
         except ValueError as err:
             raise YtbApiError(f"Bad response: {text[:100]}") from err
+
+    async def call(self, action: str, params: dict[str, Any] | None = None) -> Any:
+        if action not in ALLOWED_ACTIONS:
+            raise YtbApiError(f"Action not allowed: {action}")
+        return await self._post(action, **(params or {}))
 
     async def state(self) -> dict[str, Any]:
         data = await self._post("api_state")
