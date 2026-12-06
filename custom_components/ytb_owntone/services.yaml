@@ -1,0 +1,16 @@
+add_to_playlist:
+  target:
+    entity:
+      integration: ytb_owntone
+      domain: media_player
+  fields:
+    playlist:
+      required: true
+      example: "Favorites"
+      selector:
+        text:
+    url:
+      required: true
+      example: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      selector:
+        text:

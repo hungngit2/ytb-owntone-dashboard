@@ -14,3 +14,9 @@
 // Caps the number of items fetched when loading a YouTube Mix or Radio playlist.
 // Default: 50
 // define('MIX_PLAYLIST_MAX_ITEMS', 100);
+
+// DASHBOARD_API_TOKEN
+// Shared secret for machine clients (e.g. the Home Assistant integration),
+// sent as an `X-API-Token` header. Lets them skip the Basic Auth login.
+// Leave empty to disable. Generate one with: openssl rand -hex 24
+// define('DASHBOARD_API_TOKEN', '');

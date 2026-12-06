@@ -34,6 +34,9 @@ if (!defined('OWNTONE_AUTH_PASSWORD')) {
 if (file_exists(__DIR__ . '/dashboard-auth.php')) {
     require __DIR__ . '/dashboard-auth.php';
 }
+if (!defined('DASHBOARD_API_TOKEN')) {
+    define('DASHBOARD_API_TOKEN', '');
+}
 if (!defined('DASHBOARD_AUTH_USERNAME')) {
     define('DASHBOARD_AUTH_USERNAME', '');
 }
@@ -155,9 +158,20 @@ function is_private_local_ip(string $ip): bool
 // Only covers index.php/backend.php (both call this directly) — plain
 // static assets (app.js/style.css/config.js) are served straight by nginx
 // without ever going through PHP, so they aren't covered by this check.
+function is_valid_api_token(string $supplied): bool
+{
+    return DASHBOARD_API_TOKEN !== '' && $supplied !== '' && hash_equals(DASHBOARD_API_TOKEN, $supplied);
+}
+
 function enforce_dashboard_auth(): void
 {
     if (DASHBOARD_AUTH_USERNAME === '' && DASHBOARD_AUTH_PASSWORD === '') {
+        return;
+    }
+
+    // Machine clients (e.g. the Home Assistant integration) authenticate
+    // with a shared secret instead of Basic Auth.
+    if (is_valid_api_token($_SERVER['HTTP_X_API_TOKEN'] ?? '')) {
         return;
     }
 
@@ -1199,18 +1213,9 @@ function build_ytdlp_flat_playlist_cmd(string $url): string
     );
 }
 
-function handle_resolve_mix_playlist(string $url): void
+// Pure: yt-dlp flat-playlist entries -> the dashboard's result-item shape.
+function flat_entries_to_items(array $entries): array
 {
-    if (!is_youtube_url($url)) {
-        http_response_code(400);
-        echo json_encode(['status' => 'error', 'message' => 'not a valid YouTube URL']);
-        return;
-    }
-
-    $json = (string) shell_exec(build_ytdlp_flat_playlist_cmd($url));
-    $data = json_decode($json, true);
-    $entries = is_array($data) ? ($data['entries'] ?? []) : [];
-
     $items = [];
     foreach ($entries as $entry) {
         $videoId = is_array($entry) ? ($entry['id'] ?? null) : null;
@@ -1239,6 +1244,64 @@ function handle_resolve_mix_playlist(string $url): void
             'channel' => (string) ($entry['channel'] ?? $entry['uploader'] ?? ''),
         ];
     }
+
+    return $items;
+}
+
+function handle_search(string $query): void
+{
+    $query = trim($query);
+    if ($query === '') {
+        http_response_code(400);
+        echo json_encode(['status' => 'error', 'message' => 'empty query']);
+        return;
+    }
+    $cmd = sprintf(
+        '%s 30 %s --flat-playlist -J %s 2>/dev/null',
+        TIMEOUT_BIN,
+        YTDLP_BIN,
+        escapeshellarg('ytsearch15:' . $query)
+    );
+    $data = json_decode((string) shell_exec($cmd), true);
+    $entries = is_array($data) ? ($data['entries'] ?? []) : [];
+    echo json_encode(['status' => 'ok', 'items' => flat_entries_to_items($entries)]);
+}
+
+// One-call snapshot for machine clients (Home Assistant): OwnTone player
+// state merged with this app's own queue/now-playing item.
+function handle_api_state(): void
+{
+    $player = owntone_get('/api/player');
+    $queue = load_queue_state();
+    $idx = $queue['current_index'];
+    $current = $queue['items'][$idx] ?? null;
+    echo json_encode([
+        'state' => (string) ($player['state'] ?? 'stop'),
+        'volume' => (int) ($player['volume'] ?? 0),
+        'progress_ms' => (int) ($player['item_progress_ms'] ?? 0),
+        'length_ms' => (int) ($player['item_length_ms'] ?? 0),
+        'shuffle' => $queue['shuffle'],
+        'repeat' => $queue['repeat'],
+        'auto_advance' => $queue['auto_advance'],
+        'current_index' => $idx,
+        'current' => $current,
+        'queue' => $queue['items'],
+    ]);
+}
+
+function handle_resolve_mix_playlist(string $url): void
+{
+    if (!is_youtube_url($url)) {
+        http_response_code(400);
+        echo json_encode(['status' => 'error', 'message' => 'not a valid YouTube URL']);
+        return;
+    }
+
+    $json = (string) shell_exec(build_ytdlp_flat_playlist_cmd($url));
+    $data = json_decode($json, true);
+    $entries = is_array($data) ? ($data['entries'] ?? []) : [];
+
+    $items = flat_entries_to_items($entries);
 
     if (empty($items)) {
         http_response_code(404);
@@ -2480,6 +2543,10 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__ || (php_sapi_name()
         handle_playlist_rename((string) ($_POST['old_name'] ?? ''), (string) ($_POST['new_name'] ?? ''));
     } elseif ($action === 'playlist_delete') {
         handle_playlist_delete((string) ($_POST['name'] ?? ''));
+    } elseif ($action === 'search') {
+        handle_search((string) ($_POST['q'] ?? ''));
+    } elseif ($action === 'api_state') {
+        handle_api_state();
     } elseif ($action === 'last_search') {
         handle_last_search();
     } elseif ($action === 'resolve_url') {

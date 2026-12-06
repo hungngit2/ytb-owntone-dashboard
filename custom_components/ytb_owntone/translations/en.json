@@ -1,0 +1,12 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "YouTube OwnTone Dashboard",
+        "data": { "url": "Dashboard URL (e.g. http://10.0.0.100)", "token": "API token (optional on LAN)" }
+      }
+    },
+    "error": { "cannot_connect": "Cannot reach the dashboard", "invalid_auth": "Invalid API token" },
+    "abort": { "already_configured": "This dashboard is already configured" }
+  }
+}
