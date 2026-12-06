@@ -1,5 +1,5 @@
-/* YouTube OwnTone card — Home Assistant port of the web dashboard.
- * Config: type: custom:ytb-owntone-card  (optional: max_height) */
+/* YouTube OwnTone card — matches the web dashboard layout:
+ * Hero + Search bar above two tabs: Queue (active results/queue) and Playlist. */
 const fmt = (sec) => {
   sec = Math.max(0, Math.floor(sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -8,6 +8,11 @@ const fmt = (sec) => {
 };
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isYt = (t) => /(youtube\.com|youtu\.be)\//.test(t);
+const vidId = (u) => {
+  if (!u) return '';
+  const m = String(u).match(/(?:v=|youtu\.be\/|\/shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : String(u);
+};
 const itemOf = (it) => ({
   webpage_url: it.webpage_url, title: it.title || '', thumbnail: it.thumbnail || '',
   duration_string: it.duration_string || '', channel: it.channel || '',
@@ -16,12 +21,11 @@ const itemOf = (it) => ({
 class YtbOwntoneCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
-    this._tab = this._tab || 'search';
+    this._tab = this._tab || 'queue';
     this._results = this._results || [];
     this._playlists = this._playlists || [];
     this._openPlaylist = this._openPlaylist || null;
     this._st = this._st || null;
-    this._msg = '';
     if (!this.shadowRoot) {
       this.attachShadow({ mode: 'open' });
       this._build();
@@ -59,15 +63,20 @@ class YtbOwntoneCard extends HTMLElement {
     try { const r = await this._ws(action, params); if (then) await then(r); } catch (e) { this._toast(e.message || 'Request failed'); }
     this._refresh();
   }
-  _toast(t) { this._msg = t; const el = this.shadowRoot.getElementById('msg'); if (el) { el.textContent = t; el.hidden = !t; clearTimeout(this._mt); this._mt = setTimeout(() => { el.hidden = true; }, 4000); } }
+  _toast(t) {
+    const el = this.shadowRoot.getElementById('msg');
+    if (el) { el.textContent = t; el.hidden = !t; clearTimeout(this._mt); this._mt = setTimeout(() => { el.hidden = true; }, 4000); }
+  }
 
   async _refresh() {
     try {
       this._st = await this._ws('api_state');
       this._stAt = Date.now();
       this._renderPlayer();
-      if (this._tab === 'queue') this._renderQueue();
-      else if (this._tab === 'search') { this._loadLastSearch(); this._syncCurHighlight(); }
+      if (this._tab === 'queue') {
+        await this._loadLastSearch();
+        this._syncCurHighlight();
+      }
     } catch (e) { this._toast(e.message || 'Cannot reach backend'); }
   }
 
@@ -77,8 +86,8 @@ class YtbOwntoneCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
 <style>
   :host{display:block}
-  ha-card{overflow:hidden}
-  .hero{position:relative;padding:14px 16px;display:flex;gap:14px;align-items:center;background:var(--secondary-background-color)}
+  ha-card{overflow:visible}
+  .hero{position:relative;padding:14px 16px;display:flex;gap:14px;align-items:center;background:var(--secondary-background-color);border-radius:var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px) 0 0}
   .hero img{width:84px;height:84px;object-fit:cover;border-radius:10px;background:#000}
   .meta{min-width:0;flex:1}
   .title{font-size:1.05em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -95,17 +104,17 @@ class YtbOwntoneCard extends HTMLElement {
   button.pill.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
   ha-icon{--mdc-icon-size:22px}
   .vol{display:flex;align-items:center;gap:8px;padding:0 16px 8px}
+  .search-wrap{position:relative;padding:0 12px 10px}
+  .search{display:flex;gap:8px}
+  .search input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
+  .sugs{position:absolute;left:12px;right:64px;top:calc(100% - 6px);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:20;overflow:hidden}
+  .sug{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;font-size:.9em}
+  .sug:hover,.sug.sel{background:var(--divider-color)}
+  .sug ha-icon{--mdc-icon-size:16px;opacity:.6}
   .tabs{display:flex;border-top:1px solid var(--divider-color);border-bottom:1px solid var(--divider-color)}
   .tab{flex:1;text-align:center;padding:9px;cursor:pointer;opacity:.6;border-bottom:2px solid transparent}
   .tab.active{opacity:1;border-color:var(--primary-color);color:var(--primary-color)}
   .pane{padding:10px 12px;max-height:${maxH};overflow:auto}
-  .search-wrap{position:relative;margin-bottom:8px}
-  .search{display:flex;gap:8px}
-  .search input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
-  .sugs{position:absolute;left:0;right:54px;top:100%;margin-top:4px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:10;overflow:hidden}
-  .sug{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;font-size:.9em}
-  .sug:hover,.sug.sel{background:var(--divider-color)}
-  .sug ha-icon{--mdc-icon-size:16px;opacity:.6}
   .item{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:8px}
   .item.cur{background:color-mix(in srgb,var(--primary-color) 18%,transparent)}
   .item img{width:52px;height:39px;object-fit:cover;border-radius:6px;background:#000;flex:none}
@@ -138,7 +147,11 @@ class YtbOwntoneCard extends HTMLElement {
     <button id="auto" title="Auto-play next"><ha-icon icon="mdi:skip-next-circle-outline"></ha-icon></button>
   </div>
   <div class="vol"><ha-icon icon="mdi:volume-high"></ha-icon><input type="range" id="vol" min="0" max="100" step="1"></div>
-  <div class="tabs"><div class="tab active" data-tab="search">Search</div><div class="tab" data-tab="playlists">Playlists</div><div class="tab" data-tab="queue">Queue</div></div>
+  <div class="search-wrap">
+    <div class="search"><input id="q" placeholder="Search or paste a YouTube link..." autocomplete="off"><button class="pill" id="go">Go</button></div>
+    <div class="sugs" id="sugs" hidden></div>
+  </div>
+  <div class="tabs"><div class="tab active" data-tab="queue">Queue</div><div class="tab" data-tab="playlist">Playlist</div></div>
   <div class="pane" id="pane"></div>
 </ha-card>`;
     const $ = (id) => this.shadowRoot.getElementById(id);
@@ -156,6 +169,60 @@ class YtbOwntoneCard extends HTMLElement {
     $('vol').onchange = (e) => this._act('owntone_volume', { volume: e.target.value });
     $('seek').oninput = () => { this._seeking = true; };
     $('seek').onchange = (e) => { this._seeking = false; this._act('seek', { seconds: e.target.value }); };
+
+    // Search bar (always visible above tabs, matching web dashboard)
+    const q = $('q');
+    const sugsEl = $('sugs');
+    let sel = -1;
+    let sugs = [];
+    const hideSugs = () => { sugsEl.hidden = true; sugs = []; sel = -1; };
+    const showSugs = (list) => {
+      sugs = list || [];
+      sel = -1;
+      if (!sugs.length) { sugsEl.hidden = true; return; }
+      sugsEl.innerHTML = sugs.map((t, i) => `<div class="sug" data-i="${i}"><ha-icon icon="mdi:magnify"></ha-icon><span>${esc(t)}</span></div>`).join('');
+      sugsEl.hidden = false;
+      sugsEl.querySelectorAll('.sug').forEach((el) => {
+        el.onmousedown = (ev) => {
+          ev.preventDefault();
+          q.value = sugs[Number(el.dataset.i)];
+          hideSugs();
+          this._doSearch(q.value.trim());
+        };
+      });
+    };
+    const go = () => { hideSugs(); this._doSearch(q.value.trim()); };
+    $('go').onclick = go;
+    q.oninput = () => {
+      clearTimeout(this._sugTimer);
+      const val = q.value.trim();
+      if (!val || isYt(val)) { hideSugs(); return; }
+      this._sugTimer = setTimeout(async () => {
+        try {
+          const list = await this._ws('get_suggestions', { q: val });
+          if (q.value.trim() === val) showSugs(Array.isArray(list) ? list : []);
+        } catch (_) { hideSugs(); }
+      }, 220);
+    };
+    q.onblur = () => setTimeout(hideSugs, 150);
+    q.onkeydown = (e) => {
+      if (e.key === 'ArrowDown' && sugs.length) {
+        e.preventDefault();
+        sel = (sel + 1) % sugs.length;
+        sugsEl.querySelectorAll('.sug').forEach((el, i) => el.classList.toggle('sel', i === sel));
+        q.value = sugs[sel];
+      } else if (e.key === 'ArrowUp' && sugs.length) {
+        e.preventDefault();
+        sel = sel <= 0 ? sugs.length - 1 : sel - 1;
+        sugsEl.querySelectorAll('.sug').forEach((el, i) => el.classList.toggle('sel', i === sel));
+        q.value = sugs[sel];
+      } else if (e.key === 'Escape') {
+        hideSugs();
+      } else if (e.key === 'Enter') {
+        go();
+      }
+    };
+
     this.shadowRoot.querySelectorAll('.tab').forEach((t) => {
       t.onclick = () => { this._tab = t.dataset.tab; this._openPlaylist = null; this._renderTabs(); };
     });
@@ -216,9 +283,8 @@ class YtbOwntoneCard extends HTMLElement {
   // ---- tabs ----------------------------------------------------------------
   _renderTabs() {
     this.shadowRoot.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === this._tab));
-    if (this._tab === 'search') this._renderSearch();
-    else if (this._tab === 'playlists') this._loadPlaylists();
-    else this._renderQueue();
+    if (this._tab === 'queue') this._renderQueue();
+    else this._loadPlaylists();
   }
   _rowHtml(it, i, opts) {
     return `<div class="item ${opts.cur ? 'cur' : ''}" data-i="${i}">
@@ -235,86 +301,44 @@ class YtbOwntoneCard extends HTMLElement {
     });
   }
 
-  _renderSearch() {
-    const pane = this.shadowRoot.getElementById('pane');
-    pane.innerHTML = `<div class="search-wrap">
-        <div class="search"><input id="q" placeholder="Search YouTube or paste a link" value="${esc(this._q || '')}" autocomplete="off"><button class="pill" id="go">Go</button></div>
-        <div class="sugs" id="sugs" hidden></div>
-      </div>
-      <div class="row" style="justify-content:flex-start;padding:0 0 6px"><button class="pill sec" id="playall">Play all</button><button class="pill sec" id="saveall">Save all to playlist</button></div>
-      <div id="list"></div>`;
-    const q = pane.querySelector('#q');
-    const sugsEl = pane.querySelector('#sugs');
-    let sel = -1;
-    let sugs = [];
-    const hideSugs = () => { sugsEl.hidden = true; sugs = []; sel = -1; };
-    const showSugs = (list) => {
-      sugs = list || [];
-      sel = -1;
-      if (!sugs.length) { sugsEl.hidden = true; return; }
-      sugsEl.innerHTML = sugs.map((t, i) => `<div class="sug" data-i="${i}"><ha-icon icon="mdi:magnify"></ha-icon><span>${esc(t)}</span></div>`).join('');
-      sugsEl.hidden = false;
-      sugsEl.querySelectorAll('.sug').forEach((el) => {
-        el.onmousedown = (ev) => {
-          ev.preventDefault();
-          q.value = sugs[Number(el.dataset.i)];
-          hideSugs();
-          this._doSearch(q.value.trim());
-        };
-      });
-    };
-    const go = () => { hideSugs(); this._doSearch(q.value.trim()); };
-    pane.querySelector('#go').onclick = go;
-    q.oninput = () => {
-      clearTimeout(this._sugTimer);
-      const val = q.value.trim();
-      if (!val || isYt(val)) { hideSugs(); return; }
-      this._sugTimer = setTimeout(async () => {
-        try {
-          const list = await this._ws('get_suggestions', { q: val });
-          if (q.value.trim() === val) showSugs(Array.isArray(list) ? list : []);
-        } catch (_) { hideSugs(); }
-      }, 220);
-    };
-    q.onblur = () => setTimeout(hideSugs, 150);
-    q.onkeydown = (e) => {
-      if (e.key === 'ArrowDown' && sugs.length) {
-        e.preventDefault();
-        sel = (sel + 1) % sugs.length;
-        sugsEl.querySelectorAll('.sug').forEach((el, i) => el.classList.toggle('sel', i === sel));
-        q.value = sugs[sel];
-      } else if (e.key === 'ArrowUp' && sugs.length) {
-        e.preventDefault();
-        sel = sel <= 0 ? sugs.length - 1 : sel - 1;
-        sugsEl.querySelectorAll('.sug').forEach((el, i) => el.classList.toggle('sel', i === sel));
-        q.value = sugs[sel];
-      } else if (e.key === 'Escape') {
-        hideSugs();
-      } else if (e.key === 'Enter') {
-        go();
-      }
-    };
-    pane.querySelector('#playall').onclick = () => this._results.length && this._playQueue(this._results, 0);
-    pane.querySelector('#saveall').onclick = () => this._saveToPlaylist(this._results);
-    this._renderResults();
+  // ---- Queue tab (synced with web dashboard's last_search / active queue) ----
+  _activeQueueItems() {
+    if (this._results && this._results.length) return this._results;
+    return (this._st && this._st.queue) || [];
   }
-  _renderResults() {
+  _renderQueue() {
     const pane = this.shadowRoot.getElementById('pane');
-    const list = pane.querySelector('#list'); if (!list) return;
-    if (this._loading) { list.innerHTML = '<div class="empty">Loading…</div>'; return; }
-    if (!this._results.length) { list.innerHTML = '<div class="empty">No results yet</div>'; return; }
-    const curUrl = this._st && this._st.current && this._st.current.webpage_url;
-    list.innerHTML = this._results.map((it, i) => this._rowHtml(it, i, {
-      cur: it.webpage_url === curUrl,
-      buttons: [['next', 'Play next', 'mdi:playlist-play'], ['save', 'Add to playlist', 'mdi:playlist-plus']],
-    })).join('');
-    this._wire(list, (a, i) => {
-      const it = this._results[i];
-      if (a === 'play') this._playQueue(this._results, i);
+    if (this._tab !== 'queue' || !pane) return;
+    if (this._loading) { pane.innerHTML = '<div class="empty">Loading…</div>'; return; }
+    const items = this._activeQueueItems();
+    if (!items.length) { pane.innerHTML = '<div class="empty">No search results yet.</div>'; return; }
+    const curVid = vidId(this._st && this._st.current && this._st.current.webpage_url);
+    pane.innerHTML = `<div class="row" style="justify-content:flex-start;padding:0 0 6px"><button class="pill sec" id="playall">Play all</button><button class="pill sec" id="saveall">Save all to playlist</button></div>
+      <div id="list">${items.map((it, i) => this._rowHtml(it, i, {
+        cur: curVid && vidId(it.webpage_url) === curVid,
+        buttons: [['next', 'Play next', 'mdi:playlist-play'], ['save', 'Add to playlist', 'mdi:playlist-plus'], ['up', 'Move up', 'mdi:arrow-up'], ['down', 'Move down', 'mdi:arrow-down']],
+      })).join('')}</div>`;
+    pane.querySelector('#playall').onclick = () => items.length && this._playQueue(items, 0);
+    pane.querySelector('#saveall').onclick = () => this._saveToPlaylist(items);
+    this._wire(pane.querySelector('#list'), (a, i) => {
+      const it = items[i];
+      if (a === 'play') this._playQueue(items, i);
       else if (a === 'next') this._act('queue_play_next', { item: JSON.stringify(itemOf(it)) }, () => this._toast('Will play next'));
       else if (a === 'save') this._saveToPlaylist([it]);
+      else if (a === 'up' || a === 'down') {
+        const j = a === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= items.length) return;
+        const next = items.slice();
+        [next[i], next[j]] = [next[j], next[i]];
+        this._results = next;
+        const payload = next.map(itemOf);
+        this._lastSearchSig = JSON.stringify(payload.map((x) => x.webpage_url));
+        this._ws('cache_search', { results: JSON.stringify(payload) }).catch(() => {});
+        this._renderQueue();
+      }
     });
   }
+
   async _loadLastSearch() {
     if (this._loading) return;
     try {
@@ -324,18 +348,22 @@ class YtbOwntoneCard extends HTMLElement {
       if (sig === this._lastSearchSig) return;
       this._lastSearchSig = sig;
       this._results = r;
-      if (this._tab === 'search') this._renderResults();
+      if (this._tab === 'queue') this._renderQueue();
     } catch (_) {}
   }
   _syncCurHighlight() {
-    const curUrl = this._st && this._st.current && this._st.current.webpage_url;
-    if (curUrl === this._lastCurUrl) return;
-    this._lastCurUrl = curUrl;
-    this._renderResults();
+    const curVid = vidId(this._st && this._st.current && this._st.current.webpage_url);
+    if (curVid === this._lastCurVid) return;
+    this._lastCurVid = curVid;
+    if (this._tab === 'queue') this._renderQueue();
   }
+
   async _doSearch(q) {
     if (!q) return;
-    this._q = q; this._loading = true; this._renderResults();
+    this._tab = 'queue';
+    this._openPlaylist = null;
+    this._loading = true;
+    this._renderTabs();
     try {
       if (isYt(q)) {
         const isList = /[?&]list=/.test(q) && !/[?&]v=/.test(q) || /\/playlist\?/.test(q);
@@ -357,8 +385,9 @@ class YtbOwntoneCard extends HTMLElement {
       this._lastSearchSig = JSON.stringify(payload.map((x) => x.webpage_url));
       this._ws('cache_search', { results: JSON.stringify(payload) }).catch(() => {});
     }
-    if (this._tab === 'search') this._renderResults();
+    if (this._tab === 'queue') this._renderQueue();
   }
+
   async _saveToPlaylist(items) {
     if (!items.length) return;
     await this._loadPlaylists(true);
@@ -368,12 +397,13 @@ class YtbOwntoneCard extends HTMLElement {
     this._act('playlist_add_items', { name, items: JSON.stringify(items.map(itemOf)) }, () => this._toast('Saved to "' + name + '"'));
   }
 
+  // ---- Playlist tab --------------------------------------------------------
   async _loadPlaylists(silent) {
     try {
       const r = await this._ws('playlists_list');
       this._playlists = Array.isArray(r) ? r : [];
     } catch (e) { this._toast(e.message); }
-    if (!silent && this._tab === 'playlists') this._renderPlaylists();
+    if (!silent && this._tab === 'playlist') this._renderPlaylists();
   }
   _renderPlaylists() {
     const pane = this.shadowRoot.getElementById('pane');
@@ -381,9 +411,10 @@ class YtbOwntoneCard extends HTMLElement {
       const pl = this._playlists.find((p) => p.name === this._openPlaylist);
       if (!pl) { this._openPlaylist = null; return this._renderPlaylists(); }
       const items = pl.items || [];
+      const curVid = vidId(this._st && this._st.current && this._st.current.webpage_url);
       pane.innerHTML = `<div class="head"><button id="back"><ha-icon icon="mdi:arrow-left"></ha-icon></button><b>${esc(pl.name)}</b>
         <button class="pill" id="pall">Play all</button><button id="ren" title="Rename"><ha-icon icon="mdi:pencil"></ha-icon></button><button id="del" title="Delete playlist"><ha-icon icon="mdi:delete"></ha-icon></button></div>
-        <div id="list">${items.length ? items.map((it, i) => this._rowHtml(it, i, { cur: false, buttons: [['next', 'Play next', 'mdi:playlist-play'], ['rm', 'Remove', 'mdi:close']] })).join('') : '<div class="empty">Empty playlist</div>'}</div>`;
+        <div id="list">${items.length ? items.map((it, i) => this._rowHtml(it, i, { cur: curVid && vidId(it.webpage_url) === curVid, buttons: [['next', 'Play next', 'mdi:playlist-play'], ['rm', 'Remove', 'mdi:close']] })).join('') : '<div class="empty">Empty playlist</div>'}</div>`;
       pane.querySelector('#back').onclick = () => { this._openPlaylist = null; this._renderPlaylists(); };
       pane.querySelector('#pall').onclick = () => items.length && this._playQueue(items, 0);
       pane.querySelector('#ren').onclick = () => {
@@ -402,32 +433,9 @@ class YtbOwntoneCard extends HTMLElement {
       return;
     }
     pane.innerHTML = `<div class="head"><b>Playlists</b></div>
-      ${this._playlists.length ? this._playlists.map((p, i) => `<div class="plrow" data-i="${i}"><ha-icon icon="mdi:playlist-music"></ha-icon><span class="n">${esc(p.name)}</span><span style="opacity:.6">${(p.items || []).length}</span></div>`).join('') : '<div class="empty">No playlists yet — use “Add to playlist” on a search result to create one</div>'}`;
+      ${this._playlists.length ? this._playlists.map((p, i) => `<div class="plrow" data-i="${i}"><ha-icon icon="mdi:playlist-music"></ha-icon><span class="n">${esc(p.name)}</span><span style="opacity:.6">${(p.items || []).length}</span></div>`).join('') : '<div class="empty">No playlists yet — save songs from Queue to create one</div>'}`;
     pane.querySelectorAll('.plrow').forEach((r) => {
       r.onclick = () => { this._openPlaylist = this._playlists[Number(r.dataset.i)].name; this._renderPlaylists(); };
-    });
-  }
-
-  _renderQueue() {
-    const pane = this.shadowRoot.getElementById('pane');
-    if (this._tab !== 'queue' || !pane) return;
-    const s = this._st; const q = (s && s.queue) || [];
-    if (!q.length) { pane.innerHTML = '<div class="empty">Queue is empty</div>'; return; }
-    pane.innerHTML = q.map((it, i) => this._rowHtml(it, i, {
-      cur: i === s.current_index,
-      buttons: [['up', 'Move up', 'mdi:arrow-up'], ['down', 'Move down', 'mdi:arrow-down'], ['rm', 'Remove', 'mdi:close']],
-    })).join('');
-    this._wire(pane, (a, i) => {
-      if (a === 'play') return this._playQueue(q, i);
-      const items = q.slice(); let ci = s.current_index;
-      if (a === 'rm') { items.splice(i, 1); if (i < ci) ci--; else if (i === ci) ci = Math.min(ci, items.length - 1); }
-      else {
-        const j = a === 'up' ? i - 1 : i + 1;
-        if (j < 0 || j >= items.length) return;
-        [items[i], items[j]] = [items[j], items[i]];
-        if (ci === i) ci = j; else if (ci === j) ci = i;
-      }
-      this._act('queue_reorder', { items: JSON.stringify(items.map(itemOf)), current_index: ci });
     });
   }
 }

@@ -18,7 +18,7 @@ from .coordinator import YtbCoordinator
 
 PLATFORMS = [Platform.MEDIA_PLAYER, Platform.SWITCH]
 CARD_PATH = "/ytb_owntone/ytb-owntone-card.js"
-CARD_URL = f"{CARD_PATH}?v=3"
+CARD_URL = f"{CARD_PATH}?v=4"
 
 
 @websocket_api.websocket_command(
