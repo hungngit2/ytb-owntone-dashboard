@@ -1184,6 +1184,9 @@ if (!defined('MIX_PLAYLIST_MAX_ITEMS')) {
 // live elsewhere on a different deployment (`which yt-dlp`, `which timeout`).
 define('YTDLP_BIN', '/usr/local/bin/yt-dlp');
 define('TIMEOUT_BIN', '/usr/bin/timeout');
+// Long videos (livestream VODs, multi-hour mixes) can take well over 20s to
+// resolve; a short limit returned empty and made the UI move on.
+define('RESOLVE_TIMEOUT_SECONDS', 120);
 
 function build_ytdlp_flat_playlist_cmd(string $url): string
 {
@@ -1487,7 +1490,7 @@ function resolve_all_stream_variants(string $youtubeUrl): array
             if ($cachedAudio !== null) {
                 return ['audio' => $cachedAudio, 'progressive' => get_cached_progressive_variants($youtubeUrl)];
             }
-            $json = (string) timed_shell_exec(build_resolve_all_formats_cmd($youtubeUrl), 20);
+            $json = (string) timed_shell_exec(build_resolve_all_formats_cmd($youtubeUrl), RESOLVE_TIMEOUT_SECONDS + 5);
             $data = json_decode($json, true);
             $formats = is_array($data['formats'] ?? null) ? $data['formats'] : [];
             $result = parse_stream_variants_from_formats($formats);
@@ -1499,7 +1502,7 @@ function resolve_all_stream_variants(string $youtubeUrl): array
         }
     }
 
-    $json = (string) timed_shell_exec(build_resolve_all_formats_cmd($youtubeUrl), 20);
+    $json = (string) timed_shell_exec(build_resolve_all_formats_cmd($youtubeUrl), RESOLVE_TIMEOUT_SECONDS + 5);
     $data = json_decode($json, true);
     $formats = is_array($data['formats'] ?? null) ? $data['formats'] : [];
 
