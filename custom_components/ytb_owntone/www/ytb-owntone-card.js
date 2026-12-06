@@ -1,5 +1,5 @@
 /* YouTube OwnTone card — Home Assistant port of the web dashboard.
- * Config: type: custom:ytb-owntone-card  (optional: title) */
+ * Config: type: custom:ytb-owntone-card  (optional: max_height) */
 const fmt = (sec) => {
   sec = Math.max(0, Math.floor(sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -26,17 +26,23 @@ class YtbOwntoneCard extends HTMLElement {
       this.attachShadow({ mode: 'open' });
       this._build();
     }
+    const pane = this.shadowRoot.getElementById('pane');
+    if (pane) pane.style.maxHeight = (Number(this._config.max_height) || 240) + 'px';
   }
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
     if (first) this._start();
   }
-  getCardSize() { return 8; }
+  getCardSize() { return 6; }
   static getStubConfig() { return {}; }
 
   connectedCallback() { if (this._hass) this._start(); }
-  disconnectedCallback() { clearInterval(this._poll); clearInterval(this._tick); this._poll = this._tick = null; }
+  disconnectedCallback() {
+    clearInterval(this._poll); clearInterval(this._tick);
+    clearTimeout(this._sugTimer);
+    this._poll = this._tick = this._sugTimer = null;
+  }
 
   _start() {
     if (this._poll) return;
@@ -65,41 +71,47 @@ class YtbOwntoneCard extends HTMLElement {
 
   // ---- layout ----------------------------------------------------------
   _build() {
+    const maxH = (Number(this._config && this._config.max_height) || 240) + 'px';
     this.shadowRoot.innerHTML = `
 <style>
   :host{display:block}
   ha-card{overflow:hidden}
-  .hero{position:relative;padding:16px;display:flex;gap:14px;align-items:center;background:var(--secondary-background-color)}
-  .hero img{width:96px;height:96px;object-fit:cover;border-radius:10px;background:#000}
+  .hero{position:relative;padding:14px 16px;display:flex;gap:14px;align-items:center;background:var(--secondary-background-color)}
+  .hero img{width:84px;height:84px;object-fit:cover;border-radius:10px;background:#000}
   .meta{min-width:0;flex:1}
-  .title{font-size:1.1em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .sub{opacity:.7;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .title{font-size:1.05em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sub{opacity:.7;font-size:.88em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .badge{display:inline-block;font-size:.7em;padding:1px 6px;border-radius:8px;background:var(--primary-color);color:#fff;margin-top:4px}
   .bar{padding:0 16px}
   input[type=range]{width:100%;accent-color:var(--primary-color)}
   .times{display:flex;justify-content:space-between;font-size:.75em;opacity:.7}
-  .row{display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;flex-wrap:wrap}
+  .row{display:flex;align-items:center;justify-content:center;gap:6px;padding:4px 12px;flex-wrap:wrap}
   button{cursor:pointer;border:none;background:none;color:var(--primary-text-color);padding:6px;border-radius:50%;display:inline-flex}
   button:hover{background:var(--divider-color)}
   button.on{color:var(--primary-color)}
   button.pill{border-radius:16px;padding:6px 12px;background:var(--primary-color);color:#fff;font:inherit;font-size:.85em}
   button.pill.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
-  ha-icon{--mdc-icon-size:24px}
+  ha-icon{--mdc-icon-size:22px}
   .vol{display:flex;align-items:center;gap:8px;padding:0 16px 8px}
   .tabs{display:flex;border-top:1px solid var(--divider-color);border-bottom:1px solid var(--divider-color)}
-  .tab{flex:1;text-align:center;padding:10px;cursor:pointer;opacity:.6;border-bottom:2px solid transparent}
+  .tab{flex:1;text-align:center;padding:9px;cursor:pointer;opacity:.6;border-bottom:2px solid transparent}
   .tab.active{opacity:1;border-color:var(--primary-color);color:var(--primary-color)}
-  .pane{padding:10px 12px;max-height:460px;overflow:auto}
-  .search{display:flex;gap:8px;margin-bottom:8px}
+  .pane{padding:10px 12px;max-height:${maxH};overflow:auto}
+  .search-wrap{position:relative;margin-bottom:8px}
+  .search{display:flex;gap:8px}
   .search input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
+  .sugs{position:absolute;left:0;right:54px;top:100%;margin-top:4px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:10;overflow:hidden}
+  .sug{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;font-size:.9em}
+  .sug:hover,.sug.sel{background:var(--divider-color)}
+  .sug ha-icon{--mdc-icon-size:16px;opacity:.6}
   .item{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:8px}
   .item.cur{background:color-mix(in srgb,var(--primary-color) 18%,transparent)}
-  .item img{width:56px;height:42px;object-fit:cover;border-radius:6px;background:#000;flex:none}
+  .item img{width:52px;height:39px;object-fit:cover;border-radius:6px;background:#000;flex:none}
   .item .t{flex:1;min-width:0;cursor:pointer}
   .item .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .item .t span{font-size:.8em;opacity:.7}
   .item button{padding:4px}
-  .empty{opacity:.6;padding:16px;text-align:center}
+  .empty{opacity:.6;padding:12px;text-align:center}
   .plrow{display:flex;align-items:center;gap:6px;padding:8px 4px;cursor:pointer;border-radius:8px}
   .plrow:hover{background:var(--divider-color)}
   .plrow .n{flex:1}
@@ -117,7 +129,7 @@ class YtbOwntoneCard extends HTMLElement {
   <div class="row">
     <button id="shuffle" title="Shuffle"><ha-icon icon="mdi:shuffle"></ha-icon></button>
     <button id="prev" title="Previous"><ha-icon icon="mdi:skip-previous"></ha-icon></button>
-    <button id="pp" title="Play/Pause"><ha-icon id="ppi" icon="mdi:play-circle" style="--mdc-icon-size:44px"></ha-icon></button>
+    <button id="pp" title="Play/Pause"><ha-icon id="ppi" icon="mdi:play-circle" style="--mdc-icon-size:40px"></ha-icon></button>
     <button id="next" title="Next"><ha-icon icon="mdi:skip-next"></ha-icon></button>
     <button id="repeat" title="Repeat"><ha-icon id="repi" icon="mdi:repeat"></ha-icon></button>
     <button id="stop" title="Stop"><ha-icon icon="mdi:stop"></ha-icon></button>
@@ -223,13 +235,63 @@ class YtbOwntoneCard extends HTMLElement {
 
   _renderSearch() {
     const pane = this.shadowRoot.getElementById('pane');
-    pane.innerHTML = `<div class="search"><input id="q" placeholder="Search YouTube or paste a link" value="${esc(this._q || '')}"><button class="pill" id="go">Go</button></div>
+    pane.innerHTML = `<div class="search-wrap">
+        <div class="search"><input id="q" placeholder="Search YouTube or paste a link" value="${esc(this._q || '')}" autocomplete="off"><button class="pill" id="go">Go</button></div>
+        <div class="sugs" id="sugs" hidden></div>
+      </div>
       <div class="row" style="justify-content:flex-start;padding:0 0 6px"><button class="pill sec" id="playall">Play all</button><button class="pill sec" id="saveall">Save all to playlist</button></div>
       <div id="list"></div>`;
     const q = pane.querySelector('#q');
-    const go = () => this._doSearch(q.value.trim());
+    const sugsEl = pane.querySelector('#sugs');
+    let sel = -1;
+    let sugs = [];
+    const hideSugs = () => { sugsEl.hidden = true; sugs = []; sel = -1; };
+    const showSugs = (list) => {
+      sugs = list || [];
+      sel = -1;
+      if (!sugs.length) { sugsEl.hidden = true; return; }
+      sugsEl.innerHTML = sugs.map((t, i) => `<div class="sug" data-i="${i}"><ha-icon icon="mdi:magnify"></ha-icon><span>${esc(t)}</span></div>`).join('');
+      sugsEl.hidden = false;
+      sugsEl.querySelectorAll('.sug').forEach((el) => {
+        el.onmousedown = (ev) => {
+          ev.preventDefault();
+          q.value = sugs[Number(el.dataset.i)];
+          hideSugs();
+          this._doSearch(q.value.trim());
+        };
+      });
+    };
+    const go = () => { hideSugs(); this._doSearch(q.value.trim()); };
     pane.querySelector('#go').onclick = go;
-    q.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    q.oninput = () => {
+      clearTimeout(this._sugTimer);
+      const val = q.value.trim();
+      if (!val || isYt(val)) { hideSugs(); return; }
+      this._sugTimer = setTimeout(async () => {
+        try {
+          const list = await this._ws('get_suggestions', { q: val });
+          if (q.value.trim() === val) showSugs(Array.isArray(list) ? list : []);
+        } catch (_) { hideSugs(); }
+      }, 220);
+    };
+    q.onblur = () => setTimeout(hideSugs, 150);
+    q.onkeydown = (e) => {
+      if (e.key === 'ArrowDown' && sugs.length) {
+        e.preventDefault();
+        sel = (sel + 1) % sugs.length;
+        sugsEl.querySelectorAll('.sug').forEach((el, i) => el.classList.toggle('sel', i === sel));
+        q.value = sugs[sel];
+      } else if (e.key === 'ArrowUp' && sugs.length) {
+        e.preventDefault();
+        sel = sel <= 0 ? sugs.length - 1 : sel - 1;
+        sugsEl.querySelectorAll('.sug').forEach((el, i) => el.classList.toggle('sel', i === sel));
+        q.value = sugs[sel];
+      } else if (e.key === 'Escape') {
+        hideSugs();
+      } else if (e.key === 'Enter') {
+        go();
+      }
+    };
     pane.querySelector('#playall').onclick = () => this._results.length && this._playQueue(this._results, 0);
     pane.querySelector('#saveall').onclick = () => this._saveToPlaylist(this._results);
     this._renderResults();

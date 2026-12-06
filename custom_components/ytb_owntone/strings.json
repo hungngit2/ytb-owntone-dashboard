@@ -3,10 +3,24 @@
     "step": {
       "user": {
         "title": "YouTube OwnTone Dashboard",
-        "data": { "url": "Dashboard URL (e.g. http://10.0.0.100)", "token": "API token (optional on LAN)" }
+        "data": {
+          "url": "Dashboard URL (e.g. https://ytb.39.io.vn)",
+          "token": "API token (optional on LAN)",
+          "youtube_api_key": "YouTube Data API v3 key (optional, for fast search)"
+        }
       }
     },
     "error": { "cannot_connect": "Cannot reach the dashboard", "invalid_auth": "Invalid API token" },
     "abort": { "already_configured": "This dashboard is already configured" }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "YouTube OwnTone Options",
+        "data": {
+          "youtube_api_key": "YouTube Data API v3 key (optional, for fast search)"
+        }
+      }
+    }
   }
 }
