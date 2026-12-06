@@ -9,7 +9,7 @@ import aiohttp
 
 # Backend actions the Lovelace card may invoke through the websocket proxy.
 ALLOWED_ACTIONS = frozenset({
-    "api_state", "search", "get_suggestions", "resolve_url", "resolve_mix_playlist",
+    "api_state", "search", "get_suggestions", "last_search", "cache_search", "resolve_url", "resolve_mix_playlist",
     "play_queue", "owntone_pause", "owntone_resume", "stop", "seek", "owntone_volume",
     "set_shuffle", "set_repeat", "set_auto_advance", "queue_play_next",
     "queue_reorder", "playlists_list", "playlist_add_item", "playlist_add_items",

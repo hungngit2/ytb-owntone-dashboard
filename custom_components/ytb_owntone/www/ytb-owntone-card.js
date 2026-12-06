@@ -47,6 +47,7 @@ class YtbOwntoneCard extends HTMLElement {
   _start() {
     if (this._poll) return;
     this._refresh();
+    this._loadLastSearch();
     this._poll = setInterval(() => this._refresh(), 3000);
     this._tick = setInterval(() => this._ticker(), 1000);
   }
@@ -66,6 +67,7 @@ class YtbOwntoneCard extends HTMLElement {
       this._stAt = Date.now();
       this._renderPlayer();
       if (this._tab === 'queue') this._renderQueue();
+      else if (this._tab === 'search') { this._loadLastSearch(); this._syncCurHighlight(); }
     } catch (e) { this._toast(e.message || 'Cannot reach backend'); }
   }
 
@@ -205,7 +207,7 @@ class YtbOwntoneCard extends HTMLElement {
   }
   _playQueue(items, index) {
     const s = this._st || {};
-    this._act('play_queue', { items: JSON.stringify(items.map(itemOf)), startIndex: index, shuffle: 0 }, async () => {
+    this._act('play_queue', { items: JSON.stringify(items.map(itemOf)), startIndex: index, shuffle: s.shuffle ? 1 : 0 }, async () => {
       if (s.shuffle) await this._ws('set_shuffle', { shuffle: 1 });
       if (s.repeat && s.repeat !== 'off') await this._ws('set_repeat', { repeat: s.repeat });
     });
@@ -313,6 +315,24 @@ class YtbOwntoneCard extends HTMLElement {
       else if (a === 'save') this._saveToPlaylist([it]);
     });
   }
+  async _loadLastSearch() {
+    if (this._loading) return;
+    try {
+      const r = await this._ws('last_search');
+      if (!Array.isArray(r)) return;
+      const sig = JSON.stringify(r.map((x) => x && x.webpage_url));
+      if (sig === this._lastSearchSig) return;
+      this._lastSearchSig = sig;
+      this._results = r;
+      if (this._tab === 'search') this._renderResults();
+    } catch (_) {}
+  }
+  _syncCurHighlight() {
+    const curUrl = this._st && this._st.current && this._st.current.webpage_url;
+    if (curUrl === this._lastCurUrl) return;
+    this._lastCurUrl = curUrl;
+    this._renderResults();
+  }
   async _doSearch(q) {
     if (!q) return;
     this._q = q; this._loading = true; this._renderResults();
@@ -332,6 +352,11 @@ class YtbOwntoneCard extends HTMLElement {
       }
     } catch (e) { this._results = []; this._toast(e.message || 'Search failed'); }
     this._loading = false;
+    if (this._results.length) {
+      const payload = this._results.map(itemOf);
+      this._lastSearchSig = JSON.stringify(payload.map((x) => x.webpage_url));
+      this._ws('cache_search', { results: JSON.stringify(payload) }).catch(() => {});
+    }
     if (this._tab === 'search') this._renderResults();
   }
   async _saveToPlaylist(items) {
