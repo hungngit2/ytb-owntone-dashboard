@@ -31,7 +31,7 @@ class YtbOwntoneCard extends HTMLElement {
       this._build();
     }
     const pane = this.shadowRoot.getElementById('pane');
-    if (pane) pane.style.maxHeight = (Number(this._config.max_height) || 240) + 'px';
+    if (pane) pane.style.maxHeight = (Number(this._config.max_height) || 200) + 'px';
   }
   set hass(h) {
     const first = !this._hass;
@@ -83,15 +83,15 @@ class YtbOwntoneCard extends HTMLElement {
 
   // ---- layout ----------------------------------------------------------
   _build() {
-    const maxH = (Number(this._config && this._config.max_height) || 240) + 'px';
+    const maxH = (Number(this._config && this._config.max_height) || 200) + 'px';
     this.shadowRoot.innerHTML = `
 <style>
   :host{display:block}
   ha-card{position:relative;overflow:visible}
-  .hero{position:relative;padding:14px 16px;display:flex;gap:14px;align-items:center;background:var(--secondary-background-color);border-radius:var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px) 0 0}
-  .hero img{width:84px;height:84px;object-fit:cover;border-radius:10px;background:#000}
+  .hero{position:relative;padding:8px 12px;display:flex;gap:10px;align-items:center;background:var(--secondary-background-color);border-radius:var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px) 0 0}
+  .hero img{width:60px;height:60px;object-fit:cover;border-radius:8px;background:#000}
   .meta{min-width:0;flex:1}
-  .title{font-size:1.05em;font-weight:600;white-space:nowrap;overflow:hidden}
+  .title{font-size:1em;font-weight:600;white-space:nowrap;overflow:hidden}
   .mq{display:inline-block;white-space:nowrap}
   .mq.marquee{animation:marquee-scroll 8s ease-in-out infinite}
   @keyframes marquee-scroll{
@@ -99,36 +99,41 @@ class YtbOwntoneCard extends HTMLElement {
     50%,65%{transform:translateX(var(--marquee-distance,0))}
     100%{transform:translateX(0)}
   }
-  .sub{opacity:.7;font-size:.88em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .badge{display:inline-block;font-size:.7em;padding:1px 6px;border-radius:8px;background:var(--primary-color);color:#fff;margin-top:4px}
-  .bar{padding:0 16px}
-  input[type=range]{width:100%;accent-color:var(--primary-color)}
-  .times{display:flex;justify-content:space-between;font-size:.75em;opacity:.7}
-  .row{display:flex;align-items:center;justify-content:center;gap:6px;padding:4px 12px;flex-wrap:wrap}
-  button{cursor:pointer;border:none;background:none;color:var(--primary-text-color);padding:6px;border-radius:50%;display:inline-flex}
+  .sub-row{display:flex;align-items:center;gap:6px;margin-top:2px;min-width:0}
+  .sub{opacity:.7;font-size:.84em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .badge{display:inline-block;font-size:.66em;padding:1px 6px;border-radius:8px;background:var(--primary-color);color:#fff;flex:none}
+  .bar{padding:2px 12px 0}
+  input[type=range]{width:100%;accent-color:var(--primary-color);margin:0;height:18px;display:block}
+  .times{display:flex;justify-content:space-between;font-size:.72em;opacity:.7;line-height:1.1;margin-top:1px}
+  .row{display:flex;align-items:center;justify-content:center;gap:2px;padding:2px 10px;flex-wrap:wrap}
+  button{cursor:pointer;border:none;background:none;color:var(--primary-text-color);padding:4px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
   button:hover{background:var(--divider-color)}
   button.on{color:var(--primary-color)}
-  button.pill{border-radius:16px;padding:6px 12px;background:var(--primary-color);color:#fff;font:inherit;font-size:.85em}
+  button.pill{border-radius:16px;padding:4px 10px;background:var(--primary-color);color:#fff;font:inherit;font-size:.82em}
   button.pill.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
-  ha-icon{--mdc-icon-size:22px}
-  .vol{display:flex;align-items:center;gap:8px;padding:0 16px 8px}
-  .search-wrap{position:relative;padding:0 12px 10px}
-  .search{display:flex;gap:8px}
-  .search input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
-  .sugs{position:absolute;left:12px;right:64px;top:calc(100% - 6px);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:20;overflow:hidden}
-  .sug{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;font-size:.9em}
+  ha-icon{--mdc-icon-size:20px}
+  .vol{display:flex;align-items:center;gap:6px;padding:0 12px 4px}
+  .vol ha-icon{--mdc-icon-size:18px;opacity:.8}
+  .search-wrap{position:relative;padding:0 10px 6px}
+  .search{display:flex;gap:6px;align-items:center}
+  .search input{flex:1;height:32px;box-sizing:border-box;padding:4px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-size:.9em}
+  .search-btn{width:32px;height:32px;padding:0;border-radius:8px;background:var(--primary-color);color:#fff;flex:none}
+  .search-btn:hover{background:var(--primary-color);filter:brightness(1.1)}
+  .search-btn ha-icon{--mdc-icon-size:18px}
+  .sugs{position:absolute;left:10px;right:48px;top:calc(100% - 4px);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:20;overflow:hidden}
+  .sug{display:flex;align-items:center;gap:8px;padding:6px 10px;cursor:pointer;font-size:.88em}
   .sug:hover,.sug.sel{background:var(--divider-color)}
   .sug ha-icon{--mdc-icon-size:16px;opacity:.6}
   .tabs{display:flex;border-top:1px solid var(--divider-color);border-bottom:1px solid var(--divider-color)}
-  .tab{flex:1;text-align:center;padding:9px;cursor:pointer;opacity:.6;border-bottom:2px solid transparent}
+  .tab{flex:1;text-align:center;padding:6px;cursor:pointer;opacity:.6;border-bottom:2px solid transparent;font-size:.9em}
   .tab.active{opacity:1;border-color:var(--primary-color);color:var(--primary-color)}
-  .pane{padding:10px 12px;max-height:${maxH};overflow:auto}
-  .item{display:flex;align-items:center;gap:8px;padding:6px 4px;border-radius:8px}
+  .pane{padding:6px 10px;max-height:${maxH};overflow:auto}
+  .item{display:flex;align-items:center;gap:8px;padding:4px;border-radius:8px}
   .item.cur{background:color-mix(in srgb,var(--primary-color) 18%,transparent)}
   .item.dragging{opacity:.3;outline:1px dashed var(--divider-color)}
-  .item.ghost{position:fixed;z-index:1000;pointer-events:none;background:var(--card-background-color);border-radius:8px;box-shadow:0 10px 25px -5px rgba(0,0,0,.5);display:flex;align-items:center;gap:8px;padding:6px 4px}
-  .play-target{display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-  .item img{width:52px;height:39px;object-fit:cover;border-radius:6px;background:#000;flex:none;-webkit-user-drag:none;user-drag:none}
+  .item.ghost{position:fixed;z-index:1000;pointer-events:none;background:var(--card-background-color);border-radius:8px;box-shadow:0 10px 25px -5px rgba(0,0,0,.5);display:flex;align-items:center;gap:8px;padding:4px}
+  .play-target{display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .item img{width:46px;height:34px;object-fit:cover;border-radius:5px;background:#000;flex:none;-webkit-user-drag:none;user-drag:none}
   .item .t{flex:1;min-width:0}
   .item .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden}
   .item .t span{display:block;font-size:.8em;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -157,13 +162,13 @@ class YtbOwntoneCard extends HTMLElement {
   <div id="msg" hidden></div>
   <div class="hero">
     <img id="art" alt="">
-    <div class="meta"><div class="title" id="title"><span class="mq" id="title-text">No track playing</span></div><div class="sub" id="sub"></div><span class="badge" id="badge">IDLE</span></div>
+    <div class="meta"><div class="title" id="title"><span class="mq" id="title-text">No track playing</span></div><div class="sub-row"><span class="badge" id="badge">IDLE</span><div class="sub" id="sub"></div></div></div>
   </div>
   <div class="bar"><input type="range" id="seek" min="0" max="100" step="1" value="0"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
   <div class="row">
     <button id="shuffle" title="Shuffle"><ha-icon icon="mdi:shuffle"></ha-icon></button>
     <button id="prev" title="Previous"><ha-icon icon="mdi:skip-previous"></ha-icon></button>
-    <button id="pp" title="Play/Pause"><ha-icon id="ppi" icon="mdi:play-circle" style="--mdc-icon-size:40px"></ha-icon></button>
+    <button id="pp" title="Play/Pause"><ha-icon id="ppi" icon="mdi:play-circle" style="--mdc-icon-size:32px"></ha-icon></button>
     <button id="next" title="Next"><ha-icon icon="mdi:skip-next"></ha-icon></button>
     <button id="repeat" title="Repeat"><ha-icon id="repi" icon="mdi:repeat"></ha-icon></button>
     <button id="stop" title="Stop"><ha-icon icon="mdi:stop"></ha-icon></button>
@@ -171,7 +176,7 @@ class YtbOwntoneCard extends HTMLElement {
   </div>
   <div class="vol"><ha-icon icon="mdi:volume-high"></ha-icon><input type="range" id="vol" min="0" max="100" step="1"></div>
   <div class="search-wrap">
-    <div class="search"><input id="q" placeholder="Search or paste a YouTube link..." autocomplete="off"><button class="pill" id="go">Go</button></div>
+    <div class="search"><input id="q" placeholder="Search or paste a YouTube link..." autocomplete="off"><button class="search-btn" id="go" title="Search" aria-label="Search"><ha-icon icon="mdi:magnify"></ha-icon></button></div>
     <div class="sugs" id="sugs" hidden></div>
   </div>
   <div class="tabs"><div class="tab active" data-tab="queue">Queue</div><div class="tab" data-tab="playlist">Playlist</div></div>
