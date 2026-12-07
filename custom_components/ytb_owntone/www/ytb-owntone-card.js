@@ -89,7 +89,7 @@ class YtbOwntoneCard extends HTMLElement {
   :host{display:block}
   ha-card{position:relative;overflow:visible}
   .hero{position:relative;padding:8px 12px;display:flex;gap:10px;align-items:center;background:var(--secondary-background-color);border-radius:var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px) 0 0}
-  .hero img{width:60px;height:60px;object-fit:cover;border-radius:8px;background:#000}
+  .hero img{width:auto;height:40px;object-fit:cover;border-radius:8px;background:#000}
   .meta{min-width:0;flex:1}
   .title{font-size:1em;font-weight:600;white-space:nowrap;overflow:hidden}
   .mq{display:inline-block;white-space:nowrap}
