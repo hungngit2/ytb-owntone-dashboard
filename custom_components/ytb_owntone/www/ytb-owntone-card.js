@@ -279,7 +279,7 @@ class YtbOwntoneCard extends HTMLElement {
     $('sub').textContent = cur ? cur.channel : '';
     $('art').src = cur && cur.thumbnail ? cur.thumbnail : '';
     $('art').style.visibility = cur && cur.thumbnail ? 'visible' : 'hidden';
-    const label = !cur ? 'IDLE' : s.state === 'play' ? 'PLAYING' : s.state === 'pause' ? 'PAUSED' : 'IDLE';
+    const label = s.state === 'play' ? 'PLAYING' : s.state === 'pause' ? 'PAUSED' : 'IDLE';
     $('badge').textContent = label;
     $('ppi').setAttribute('icon', s.state === 'play' ? 'mdi:pause-circle' : 'mdi:play-circle');
     $('shuffle').classList.toggle('on', !!s.shuffle);

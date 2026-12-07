@@ -89,8 +89,6 @@ class YtbMediaPlayer(CoordinatorEntity[YtbCoordinator], MediaPlayerEntity):
 
     @property
     def state(self) -> MediaPlayerState:
-        if self._current is None:
-            return MediaPlayerState.IDLE
         return STATE_MAP.get(self._data.get("state"), MediaPlayerState.IDLE)
 
     @property

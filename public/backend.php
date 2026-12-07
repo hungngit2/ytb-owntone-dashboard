@@ -1275,6 +1275,20 @@ function handle_api_state(): void
     $queue = load_queue_state();
     $idx = $queue['current_index'];
     $current = $queue['items'][$idx] ?? null;
+    if ($current === null && ($player['state'] ?? 'stop') !== 'stop' && !empty($player['item_id'])) {
+        $oq = owntone_get('/api/queue?id=' . (int) $player['item_id']);
+        $qItem = $oq['items'][0] ?? null;
+        if (is_array($qItem) && !empty($qItem['title'])) {
+            $artist = (string) ($qItem['artist'] ?? '');
+            $art = (string) ($qItem['artwork_url'] ?? '');
+            $current = [
+                'title' => (string) $qItem['title'],
+                'channel' => ($artist !== '' && $artist !== 'Unknown artist') ? $artist : '',
+                'thumbnail' => str_starts_with($art, 'http') ? $art : '',
+                'webpage_url' => '',
+            ];
+        }
+    }
     echo json_encode([
         'state' => (string) ($player['state'] ?? 'stop'),
         'volume' => (int) ($player['volume'] ?? 0),
