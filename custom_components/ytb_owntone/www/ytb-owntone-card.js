@@ -119,11 +119,16 @@ class YtbOwntoneCard extends HTMLElement {
   button.pill.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
   ha-icon{--mdc-icon-size:20px}
   .vol{display:flex;align-items:center;gap:4px;margin:2px 10px 6px;padding:3px 8px;border-radius:10px;background:var(--secondary-background-color)}
+  .vol[hidden]{display:none}
   .vol button{padding:3px}
   .vol ha-icon{--mdc-icon-size:18px;opacity:.85}
   .vol .vstep ha-icon{--mdc-icon-size:16px;opacity:.75}
   .vol input[type=range]{flex:1;min-width:0}
   .vpct{font-size:.75em;font-variant-numeric:tabular-nums;min-width:30px;text-align:right;opacity:.8}
+  .vol-tog{display:inline-flex;align-items:center;gap:3px;padding:4px 8px;border-radius:14px;background:var(--card-background-color);font-size:.76em;font-variant-numeric:tabular-nums;flex:none;opacity:.85}
+  .vol-tog:hover{opacity:1;background:var(--divider-color)}
+  .vol-tog.on{color:var(--primary-color);outline:1px solid var(--primary-color);opacity:1}
+  .vol-tog ha-icon{--mdc-icon-size:16px}
   .search-wrap{position:relative;padding:0 10px 6px}
   .search{display:flex;gap:6px;align-items:center}
   .search input{flex:1;height:32px;box-sizing:border-box;padding:4px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-size:.9em}
@@ -173,6 +178,7 @@ class YtbOwntoneCard extends HTMLElement {
   <div class="hero">
     <img id="art" alt="">
     <div class="meta"><div class="title" id="title"><span class="mq" id="title-text">No track playing</span></div><div class="sub-row"><span class="badge" id="badge">IDLE</span><div class="sub" id="sub"></div></div></div>
+    <button class="vol-tog" id="vol-tog" title="Show/hide volume" aria-label="Show or hide volume"><ha-icon id="volt-i" icon="mdi:volume-high"></ha-icon><span id="volt-pct">0%</span></button>
   </div>
   <div class="bar"><input type="range" id="seek" min="0" max="100" step="1" value="0"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
   <div class="row">
@@ -184,7 +190,7 @@ class YtbOwntoneCard extends HTMLElement {
     <button id="stop" title="Stop"><ha-icon icon="mdi:stop"></ha-icon></button>
     <button id="auto" title="Auto-play next"><ha-icon icon="mdi:skip-next-circle-outline"></ha-icon></button>
   </div>
-  <div class="vol">
+  <div class="vol" id="vol-bar" hidden>
     <button id="mute" title="Mute / Unmute" aria-label="Mute or unmute"><ha-icon id="mute-i" icon="mdi:volume-high"></ha-icon></button>
     <button id="vol-dn" class="vstep" title="Volume down" aria-label="Volume down"><ha-icon icon="mdi:minus"></ha-icon></button>
     <input type="range" id="vol" min="0" max="100" step="1">
@@ -218,6 +224,22 @@ class YtbOwntoneCard extends HTMLElement {
       this._act('set_repeat', { repeat: order[(order.indexOf(cur) + 1) % 3] });
     };
     $('auto').onclick = () => this._act('set_auto_advance', { auto_advance: this._st && this._st.auto_advance ? 0 : 1 });
+    const setVolBarOpen = (open) => {
+      $('vol-bar').hidden = !open;
+      $('vol-tog').classList.toggle('on', open);
+      $('vol-tog').setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    let volOpen = !!(this._config && this._config.show_volume);
+    try {
+      const saved = localStorage.getItem('ytb-owntone-vol-open');
+      if (saved !== null) volOpen = saved === '1';
+    } catch (_) {}
+    setVolBarOpen(volOpen);
+    $('vol-tog').onclick = () => {
+      const next = $('vol-bar').hidden;
+      setVolBarOpen(next);
+      try { localStorage.setItem('ytb-owntone-vol-open', next ? '1' : '0'); } catch (_) {}
+    };
     const setVol = (v) => {
       const n = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
       this._reflectVol(n);
@@ -343,10 +365,15 @@ class YtbOwntoneCard extends HTMLElement {
       el.value = n;
       el.style.setProperty('--pct', n + '%');
     }
+    const icon = n <= 0 ? 'mdi:volume-off' : n <= 33 ? 'mdi:volume-low' : n <= 66 ? 'mdi:volume-medium' : 'mdi:volume-high';
     const pct = $('vol-pct');
     if (pct) pct.textContent = n + '%';
     const ic = $('mute-i');
-    if (ic) ic.setAttribute('icon', n <= 0 ? 'mdi:volume-off' : n <= 33 ? 'mdi:volume-low' : n <= 66 ? 'mdi:volume-medium' : 'mdi:volume-high');
+    if (ic) ic.setAttribute('icon', icon);
+    const tpct = $('volt-pct');
+    if (tpct) tpct.textContent = n + '%';
+    const tic = $('volt-i');
+    if (tic) tic.setAttribute('icon', icon);
   }
   async _step(delta) {
     const s = this._st; if (!s || !s.queue || !s.queue.length || s.current_index < 0) return;
