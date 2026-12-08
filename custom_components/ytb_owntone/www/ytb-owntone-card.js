@@ -44,8 +44,8 @@ class YtbOwntoneCard extends HTMLElement {
   connectedCallback() { if (this._hass) this._start(); }
   disconnectedCallback() {
     clearInterval(this._poll); clearInterval(this._tick);
-    clearTimeout(this._sugTimer);
-    this._poll = this._tick = this._sugTimer = null;
+    clearTimeout(this._sugTimer); clearTimeout(this._volHideTimer);
+    this._poll = this._tick = this._sugTimer = this._volHideTimer = null;
     if (this._dragCleanup) this._dragCleanup();
   }
 
@@ -118,13 +118,13 @@ class YtbOwntoneCard extends HTMLElement {
   button.pill{border-radius:16px;padding:4px 10px;background:var(--primary-color);color:#fff;font:inherit;font-size:.82em}
   button.pill.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
   ha-icon{--mdc-icon-size:20px}
-  .vol{display:flex;align-items:center;gap:4px;margin:2px 10px 6px;padding:3px 8px;border-radius:10px;background:var(--secondary-background-color)}
+  .vol{display:flex;align-items:center;gap:2px;flex:1;min-width:0;padding:2px 6px;border-radius:10px;background:var(--card-background-color)}
   .vol[hidden]{display:none}
+  .hero.vol-open .meta{display:none}
   .vol button{padding:3px}
   .vol ha-icon{--mdc-icon-size:18px;opacity:.85}
   .vol .vstep ha-icon{--mdc-icon-size:16px;opacity:.75}
   .vol input[type=range]{flex:1;min-width:0}
-  .vpct{font-size:.75em;font-variant-numeric:tabular-nums;min-width:30px;text-align:right;opacity:.8}
   .vol-tog{display:inline-flex;align-items:center;gap:3px;padding:4px 8px;border-radius:14px;background:var(--card-background-color);font-size:.76em;font-variant-numeric:tabular-nums;flex:none;opacity:.85}
   .vol-tog:hover{opacity:1;background:var(--divider-color)}
   .vol-tog.on{color:var(--primary-color);outline:1px solid var(--primary-color);opacity:1}
@@ -175,9 +175,15 @@ class YtbOwntoneCard extends HTMLElement {
 </style>
 <ha-card>
   <div id="msg" hidden></div>
-  <div class="hero">
+  <div class="hero" id="hero">
     <img id="art" alt="">
     <div class="meta"><div class="title" id="title"><span class="mq" id="title-text">No track playing</span></div><div class="sub-row"><span class="badge" id="badge">IDLE</span><div class="sub" id="sub"></div></div></div>
+    <div class="vol" id="vol-bar" hidden>
+      <button id="mute" title="Mute / Unmute" aria-label="Mute or unmute"><ha-icon id="mute-i" icon="mdi:volume-high"></ha-icon></button>
+      <button id="vol-dn" class="vstep" title="Volume down" aria-label="Volume down"><ha-icon icon="mdi:minus"></ha-icon></button>
+      <input type="range" id="vol" min="0" max="100" step="1">
+      <button id="vol-up" class="vstep" title="Volume up" aria-label="Volume up"><ha-icon icon="mdi:plus"></ha-icon></button>
+    </div>
     <button class="vol-tog" id="vol-tog" title="Show/hide volume" aria-label="Show or hide volume"><ha-icon id="volt-i" icon="mdi:volume-high"></ha-icon><span id="volt-pct">0%</span></button>
   </div>
   <div class="bar"><input type="range" id="seek" min="0" max="100" step="1" value="0"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
@@ -189,13 +195,6 @@ class YtbOwntoneCard extends HTMLElement {
     <button id="repeat" title="Repeat"><ha-icon id="repi" icon="mdi:repeat"></ha-icon></button>
     <button id="stop" title="Stop"><ha-icon icon="mdi:stop"></ha-icon></button>
     <button id="auto" title="Auto-play next"><ha-icon icon="mdi:skip-next-circle-outline"></ha-icon></button>
-  </div>
-  <div class="vol" id="vol-bar" hidden>
-    <button id="mute" title="Mute / Unmute" aria-label="Mute or unmute"><ha-icon id="mute-i" icon="mdi:volume-high"></ha-icon></button>
-    <button id="vol-dn" class="vstep" title="Volume down" aria-label="Volume down"><ha-icon icon="mdi:minus"></ha-icon></button>
-    <input type="range" id="vol" min="0" max="100" step="1">
-    <button id="vol-up" class="vstep" title="Volume up" aria-label="Volume up"><ha-icon icon="mdi:plus"></ha-icon></button>
-    <span class="vpct" id="vol-pct">0%</span>
   </div>
   <div class="search-wrap">
     <div class="search"><input id="q" placeholder="Search or paste a YouTube link..." autocomplete="off"><button class="search-btn" id="go" title="Search" aria-label="Search"><ha-icon icon="mdi:magnify"></ha-icon></button></div>
@@ -225,29 +224,28 @@ class YtbOwntoneCard extends HTMLElement {
     };
     $('auto').onclick = () => this._act('set_auto_advance', { auto_advance: this._st && this._st.auto_advance ? 0 : 1 });
     const setVolBarOpen = (open) => {
+      clearTimeout(this._volHideTimer);
       $('vol-bar').hidden = !open;
+      $('hero').classList.toggle('vol-open', open);
       $('vol-tog').classList.toggle('on', open);
       $('vol-tog').setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) this._volHideTimer = setTimeout(() => setVolBarOpen(false), 4000);
     };
-    let volOpen = !!(this._config && this._config.show_volume);
-    try {
-      const saved = localStorage.getItem('ytb-owntone-vol-open');
-      if (saved !== null) volOpen = saved === '1';
-    } catch (_) {}
-    setVolBarOpen(volOpen);
-    $('vol-tog').onclick = () => {
-      const next = $('vol-bar').hidden;
-      setVolBarOpen(next);
-      try { localStorage.setItem('ytb-owntone-vol-open', next ? '1' : '0'); } catch (_) {}
+    const bumpVolHide = () => {
+      clearTimeout(this._volHideTimer);
+      if (!$('vol-bar').hidden) this._volHideTimer = setTimeout(() => setVolBarOpen(false), 4000);
     };
+    setVolBarOpen(!!(this._config && this._config.show_volume));
+    $('vol-tog').onclick = () => setVolBarOpen($('vol-bar').hidden);
     const setVol = (v) => {
       const n = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
       this._reflectVol(n);
       this._act('owntone_volume', { volume: n });
+      bumpVolHide();
     };
-    $('vol').oninput = (e) => { this._volDrag = true; this._reflectVol(e.target.value); };
+    $('vol').oninput = (e) => { this._volDrag = true; clearTimeout(this._volHideTimer); this._reflectVol(e.target.value); };
     $('vol').onchange = (e) => { this._volDrag = false; setVol(e.target.value); };
-    $('vol').onpointercancel = () => { this._volDrag = false; };
+    $('vol').onpointercancel = () => { this._volDrag = false; bumpVolHide(); };
     $('mute').onclick = () => {
       const cur = Number($('vol').value) || 0;
       setVol(cur > 0 ? 0 : (this._lastVol || 50));
@@ -366,8 +364,6 @@ class YtbOwntoneCard extends HTMLElement {
       el.style.setProperty('--pct', n + '%');
     }
     const icon = n <= 0 ? 'mdi:volume-off' : n <= 33 ? 'mdi:volume-low' : n <= 66 ? 'mdi:volume-medium' : 'mdi:volume-high';
-    const pct = $('vol-pct');
-    if (pct) pct.textContent = n + '%';
     const ic = $('mute-i');
     if (ic) ic.setAttribute('icon', icon);
     const tpct = $('volt-pct');
