@@ -103,15 +103,15 @@ class YtbOwntoneCard extends HTMLElement {
   .sub{opacity:.7;font-size:.84em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .badge{display:inline-block;font-size:.66em;padding:1px 6px;border-radius:8px;background:var(--primary-color);color:#fff;flex:none}
   .bar{padding:2px 12px 0}
-  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;margin:0;height:18px;display:block;background:transparent;cursor:pointer}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;margin:0;height:14px;display:block;background:transparent;cursor:pointer}
   input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--primary-color) var(--pct,0%),var(--divider-color) var(--pct,0%))}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:var(--primary-color);margin-top:-4.5px;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .12s ease}
   input[type=range]:active::-webkit-slider-thumb{transform:scale(1.2)}
   input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--divider-color)}
   input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--primary-color)}
   input[type=range]::-moz-range-thumb{width:13px;height:13px;border:none;border-radius:50%;background:var(--primary-color);box-shadow:0 1px 3px rgba(0,0,0,.35)}
-  .times{display:flex;justify-content:space-between;font-size:.72em;opacity:.7;line-height:1.1;margin-top:1px}
-  .row{display:flex;align-items:center;justify-content:center;gap:2px;padding:2px 10px;flex-wrap:wrap}
+  .times{display:flex;justify-content:space-between;font-size:.72em;opacity:.7;line-height:1;margin-top:-1px}
+  .row{display:flex;align-items:center;justify-content:center;gap:2px;padding:0 10px 4px;margin-top:-4px;flex-wrap:wrap}
   button{cursor:pointer;border:none;background:none;color:var(--primary-text-color);padding:4px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
   button:hover{background:var(--divider-color)}
   button.on{color:var(--primary-color)}
