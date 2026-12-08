@@ -103,7 +103,13 @@ class YtbOwntoneCard extends HTMLElement {
   .sub{opacity:.7;font-size:.84em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .badge{display:inline-block;font-size:.66em;padding:1px 6px;border-radius:8px;background:var(--primary-color);color:#fff;flex:none}
   .bar{padding:2px 12px 0}
-  input[type=range]{width:100%;accent-color:var(--primary-color);margin:0;height:18px;display:block}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;margin:0;height:18px;display:block;background:transparent;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--primary-color) var(--pct,0%),var(--divider-color) var(--pct,0%))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:var(--primary-color);margin-top:-4.5px;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .12s ease}
+  input[type=range]:active::-webkit-slider-thumb{transform:scale(1.2)}
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--divider-color)}
+  input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--primary-color)}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border:none;border-radius:50%;background:var(--primary-color);box-shadow:0 1px 3px rgba(0,0,0,.35)}
   .times{display:flex;justify-content:space-between;font-size:.72em;opacity:.7;line-height:1.1;margin-top:1px}
   .row{display:flex;align-items:center;justify-content:center;gap:2px;padding:2px 10px;flex-wrap:wrap}
   button{cursor:pointer;border:none;background:none;color:var(--primary-text-color);padding:4px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
@@ -112,8 +118,12 @@ class YtbOwntoneCard extends HTMLElement {
   button.pill{border-radius:16px;padding:4px 10px;background:var(--primary-color);color:#fff;font:inherit;font-size:.82em}
   button.pill.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
   ha-icon{--mdc-icon-size:20px}
-  .vol{display:flex;align-items:center;gap:6px;padding:0 12px 4px}
-  .vol ha-icon{--mdc-icon-size:18px;opacity:.8}
+  .vol{display:flex;align-items:center;gap:4px;margin:2px 10px 6px;padding:3px 8px;border-radius:10px;background:var(--secondary-background-color)}
+  .vol button{padding:3px}
+  .vol ha-icon{--mdc-icon-size:18px;opacity:.85}
+  .vol .vstep ha-icon{--mdc-icon-size:16px;opacity:.75}
+  .vol input[type=range]{flex:1;min-width:0}
+  .vpct{font-size:.75em;font-variant-numeric:tabular-nums;min-width:30px;text-align:right;opacity:.8}
   .search-wrap{position:relative;padding:0 10px 6px}
   .search{display:flex;gap:6px;align-items:center}
   .search input{flex:1;height:32px;box-sizing:border-box;padding:4px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-size:.9em}
@@ -174,7 +184,13 @@ class YtbOwntoneCard extends HTMLElement {
     <button id="stop" title="Stop"><ha-icon icon="mdi:stop"></ha-icon></button>
     <button id="auto" title="Auto-play next"><ha-icon icon="mdi:skip-next-circle-outline"></ha-icon></button>
   </div>
-  <div class="vol"><ha-icon icon="mdi:volume-high"></ha-icon><input type="range" id="vol" min="0" max="100" step="1"></div>
+  <div class="vol">
+    <button id="mute" title="Mute / Unmute" aria-label="Mute or unmute"><ha-icon id="mute-i" icon="mdi:volume-high"></ha-icon></button>
+    <button id="vol-dn" class="vstep" title="Volume down" aria-label="Volume down"><ha-icon icon="mdi:minus"></ha-icon></button>
+    <input type="range" id="vol" min="0" max="100" step="1">
+    <button id="vol-up" class="vstep" title="Volume up" aria-label="Volume up"><ha-icon icon="mdi:plus"></ha-icon></button>
+    <span class="vpct" id="vol-pct">0%</span>
+  </div>
   <div class="search-wrap">
     <div class="search"><input id="q" placeholder="Search or paste a YouTube link..." autocomplete="off"><button class="search-btn" id="go" title="Search" aria-label="Search"><ha-icon icon="mdi:magnify"></ha-icon></button></div>
     <div class="sugs" id="sugs" hidden></div>
@@ -202,7 +218,20 @@ class YtbOwntoneCard extends HTMLElement {
       this._act('set_repeat', { repeat: order[(order.indexOf(cur) + 1) % 3] });
     };
     $('auto').onclick = () => this._act('set_auto_advance', { auto_advance: this._st && this._st.auto_advance ? 0 : 1 });
-    $('vol').onchange = (e) => this._act('owntone_volume', { volume: e.target.value });
+    const setVol = (v) => {
+      const n = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+      this._reflectVol(n);
+      this._act('owntone_volume', { volume: n });
+    };
+    $('vol').oninput = (e) => { this._volDrag = true; this._reflectVol(e.target.value); };
+    $('vol').onchange = (e) => { this._volDrag = false; setVol(e.target.value); };
+    $('vol').onpointercancel = () => { this._volDrag = false; };
+    $('mute').onclick = () => {
+      const cur = Number($('vol').value) || 0;
+      setVol(cur > 0 ? 0 : (this._lastVol || 50));
+    };
+    $('vol-dn').onclick = () => setVol((Number($('vol').value) || 0) - 5);
+    $('vol-up').onclick = () => setVol((Number($('vol').value) || 0) + 5);
     $('seek').oninput = () => { this._seeking = true; };
     $('seek').onchange = (e) => { this._seeking = false; this._act('seek', { seconds: e.target.value }); };
 
@@ -286,7 +315,7 @@ class YtbOwntoneCard extends HTMLElement {
     $('auto').classList.toggle('on', !!s.auto_advance);
     $('repeat').classList.toggle('on', s.repeat !== 'off');
     $('repi').setAttribute('icon', s.repeat === 'one' ? 'mdi:repeat-once' : 'mdi:repeat');
-    if (!this._volDrag) $('vol').value = s.volume;
+    if (!this._volDrag) this._reflectVol(s.volume);
     const len = (s.length_ms || 0) / 1000;
     $('seek').max = len || 100;
     $('dur').textContent = fmt(len);
@@ -299,8 +328,25 @@ class YtbOwntoneCard extends HTMLElement {
     if (s.state === 'play' && this._stAt) pos += (Date.now() - this._stAt) / 1000;
     const len = (s.length_ms || 0) / 1000;
     if (len) pos = Math.min(pos, len);
-    if (!this._seeking) $('seek').value = pos;
+    if (!this._seeking) {
+      $('seek').value = pos;
+      $('seek').style.setProperty('--pct', (len ? (pos / len) * 100 : 0) + '%');
+    }
     $('cur').textContent = fmt(pos);
+  }
+  _reflectVol(v) {
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    const n = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+    if (n > 0) this._lastVol = n;
+    const el = $('vol');
+    if (el) {
+      el.value = n;
+      el.style.setProperty('--pct', n + '%');
+    }
+    const pct = $('vol-pct');
+    if (pct) pct.textContent = n + '%';
+    const ic = $('mute-i');
+    if (ic) ic.setAttribute('icon', n <= 0 ? 'mdi:volume-off' : n <= 33 ? 'mdi:volume-low' : n <= 66 ? 'mdi:volume-medium' : 'mdi:volume-high');
   }
   async _step(delta) {
     const s = this._st; if (!s || !s.queue || !s.queue.length || s.current_index < 0) return;
