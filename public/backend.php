@@ -1201,8 +1201,6 @@ if (!defined('YTDLP_JS_RUNTIME')) {
     define('YTDLP_JS_RUNTIME', 'node:/usr/local/bin/node');
 }
 define('TIMEOUT_BIN', '/usr/bin/timeout');
-// Long videos (livestream VODs, multi-hour mixes) can take well over 20s to
-// resolve; a short limit returned empty and made the UI move on.
 define('RESOLVE_TIMEOUT_SECONDS', 120);
 
 function build_ytdlp_flat_playlist_cmd(string $url): string
@@ -1451,9 +1449,11 @@ function stop_existing_pipeline(): void
 function build_resolve_all_formats_cmd(string $youtubeUrl): string
 {
     return sprintf(
-        '%s 20 %s --no-playlist --extractor-args "youtube:player_client=android" -j %s 2>/dev/null',
+        '%s %d %s --no-playlist --js-runtimes %s -j %s 2>/dev/null',
         TIMEOUT_BIN,
+        RESOLVE_TIMEOUT_SECONDS,
         YTDLP_BIN,
+        escapeshellarg(YTDLP_JS_RUNTIME),
         escapeshellarg($youtubeUrl)
     );
 }
