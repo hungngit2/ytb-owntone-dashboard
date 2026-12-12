@@ -34,6 +34,11 @@ if (!defined('OWNTONE_AUTH_PASSWORD')) {
 if (file_exists(__DIR__ . '/dashboard-auth.php')) {
     require __DIR__ . '/dashboard-auth.php';
 }
+// Optional, untracked — define performance or general overrides here.
+// Copy dashboard-config.example.php to dashboard-config.php and fill it in.
+if (file_exists(__DIR__ . '/dashboard-config.php')) {
+    require __DIR__ . '/dashboard-config.php';
+}
 if (!defined('DASHBOARD_API_TOKEN')) {
     define('DASHBOARD_API_TOKEN', '');
 }
@@ -45,11 +50,6 @@ if (!defined('DASHBOARD_AUTH_PASSWORD')) {
 }
 if (!defined('DASHBOARD_FORCE_AUTH_FOR_LOCAL')) {
     define('DASHBOARD_FORCE_AUTH_FOR_LOCAL', false);
-}
-// Optional, untracked — define performance or general overrides here.
-// Copy dashboard-config.example.php to dashboard-config.php and fill it in.
-if (file_exists(__DIR__ . '/dashboard-config.php')) {
-    require __DIR__ . '/dashboard-config.php';
 }
 // All host-side app state lives under one parent directory now (pipes/
 // data/cache subfolders), outside nginx's document root and deliberately
@@ -273,7 +273,7 @@ function build_play_pipeline_cmd(
         );
     } else {
         $audioPipeline = sprintf(
-            'yt-dlp --no-playlist -f bestaudio -o - %s | ffmpeg -re -i pipe:0 -f wav -ar 44100 -ac 2 pipe:1 > %s',
+            'yt-dlp --no-playlist -f bestaudio --js-runtimes ' . escapeshellarg(YTDLP_JS_RUNTIME) . ' -o - %s | ffmpeg -re -i pipe:0 -f wav -ar 44100 -ac 2 pipe:1 > %s',
             escapeshellarg($youtubeUrl),
             escapeshellarg($fifoPath)
         );
@@ -300,7 +300,7 @@ function build_preload_cmd(string $youtubeUrl, string $cachePath): string
 {
     $tmpPath = $cachePath . '.part';
     $cmd = sprintf(
-        'yt-dlp --no-playlist -f bestaudio -o %s %s && mv %s %s',
+        'yt-dlp --no-playlist -f bestaudio --js-runtimes ' . escapeshellarg(YTDLP_JS_RUNTIME) . ' -o %s %s && mv %s %s',
         escapeshellarg($tmpPath),
         escapeshellarg($youtubeUrl),
         escapeshellarg($tmpPath),
@@ -1197,6 +1197,9 @@ if (!defined('MIX_PLAYLIST_MAX_ITEMS')) {
 // Absolute paths for both sidestep this entirely; adjust if yt-dlp/timeout
 // live elsewhere on a different deployment (`which yt-dlp`, `which timeout`).
 define('YTDLP_BIN', '/usr/local/bin/yt-dlp');
+if (!defined('YTDLP_JS_RUNTIME')) {
+    define('YTDLP_JS_RUNTIME', 'node:/usr/local/bin/node');
+}
 define('TIMEOUT_BIN', '/usr/bin/timeout');
 // Long videos (livestream VODs, multi-hour mixes) can take well over 20s to
 // resolve; a short limit returned empty and made the UI move on.
