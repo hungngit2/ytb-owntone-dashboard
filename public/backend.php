@@ -1802,115 +1802,109 @@ function owntone_put_json(string $path, array $data): void
     http_request(OWNTONE_BASE . $path, 'PUT', true, ['Content-Type: application/json'], (string) json_encode($data));
 }
 
-function restart_r1_speaker_services(): void
+function snapcast_rpc(string $method, array $params = []): ?array
 {
-    $speakers = ['10.0.1.1', '10.0.1.2'];
-    foreach ($speakers as $ip) {
-        @shell_exec(TIMEOUT_BIN . " 5 adb connect {$ip}:5555 2>&1");
-        @shell_exec(TIMEOUT_BIN . " 5 adb -s {$ip}:5555 shell \"am force-stop com.autodlna || true\" 2>&1");
-        @shell_exec(TIMEOUT_BIN . " 5 adb -s {$ip}:5555 shell \"am force-stop com.example.echoservice || true\" 2>&1");
+    $payload = json_encode([
+        'id' => 1,
+        'jsonrpc' => '2.0',
+        'method' => $method,
+        'params' => (object) $params,
+    ]);
+    $ctx = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\n",
+            'content' => $payload,
+            'timeout' => 2,
+        ],
+    ]);
+    $raw = @file_get_contents('http://127.0.0.1:1780/jsonrpc', false, $ctx);
+    if ($raw === false) {
+        return null;
     }
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? ($decoded['result'] ?? null) : null;
 }
 
-function classify_airplay_outputs(array $airplayOutputs): array
+/**
+ * Automatically splits connected Snapcast speakers into Left/Right streams when
+ * both are online, and switches a lone online speaker back to Stereo.
+ */
+function check_and_manage_snapcast_outputs(): void
 {
-    $left = null;
-    $right = null;
-    $other = [];
-
-    foreach ($airplayOutputs as $o) {
-        $name = strtolower($o['name'] ?? '');
-        if (strpos($name, 'left') !== false) {
-            $left = $o;
-        } elseif (strpos($name, 'right') !== false) {
-            $right = $o;
-        } else {
-            $other[] = $o;
-        }
-    }
-
-    if ($left === null && $right === null && count($airplayOutputs) === 2) {
-        $list = array_values($airplayOutputs);
-        $left = $list[0];
-        $right = $list[1];
-    } elseif ($left !== null && $right === null && count($other) === 1 && count($airplayOutputs) === 2) {
-        $right = $other[0];
-    } elseif ($right !== null && $left === null && count($other) === 1 && count($airplayOutputs) === 2) {
-        $left = $other[0];
-    }
-
-    return [$left, $right, array_values($airplayOutputs)];
-}
-
-function apply_airplay_output_config(array $airplayOutputs): void
-{
-    [$left, $right, $allAirplay] = classify_airplay_outputs($airplayOutputs);
-    $hasTwo = ($left !== null && $right !== null);
-
-    if ($hasTwo) {
-        $leftSelected = (bool) ($left['selected'] ?? false);
-        $rightSelected = (bool) ($right['selected'] ?? false);
-        $leftChannels = strtolower($left['channels'] ?? $left['channel'] ?? '');
-        $rightChannels = strtolower($right['channels'] ?? $right['channel'] ?? '');
-
-        if (!$leftSelected || $leftChannels !== 'left') {
-            owntone_put_json('/api/outputs/' . $left['id'], ['selected' => true, 'channels' => 'left']);
-        }
-        if (!$rightSelected || $rightChannels !== 'right') {
-            owntone_put_json('/api/outputs/' . $right['id'], ['selected' => true, 'channels' => 'right']);
-        }
-    } elseif (count($allAirplay) === 1) {
-        $device = $left ?? $right ?? $allAirplay[0];
-        $selected = (bool) ($device['selected'] ?? false);
-        $channels = strtolower($device['channels'] ?? $device['channel'] ?? '');
-
-        if (!$selected || ($channels !== '' && $channels !== 'unset')) {
-            owntone_put_json('/api/outputs/' . $device['id'], ['selected' => true, 'channels' => '']);
-        }
-    }
-}
-
-function check_and_manage_airplay_outputs(): void
-{
-    $outputsData = owntone_get('/api/outputs');
-    $outputs = $outputsData['outputs'] ?? [];
-    if (!is_array($outputs) || empty($outputs)) {
+    $res = snapcast_rpc('Server.GetStatus');
+    $groups = $res['server']['groups'] ?? null;
+    if (!is_array($groups) || empty($groups)) {
         return;
     }
 
-    $realAirplay = array_values(array_filter($outputs, function ($o) {
-        $type = strtolower($o['type'] ?? '');
-        return strpos($type, 'airplay') !== false || strpos($type, 'raop') !== false;
-    }));
-
-    // Only restart R1 speaker services when zero AirPlay outputs are visible;
-    // when 1 (or 2) speakers are already online, configure them via OwnTone
-    // without killing the active AirPlay stream.
-    if (empty($realAirplay)) {
-        $cooldownFile = sys_get_temp_dir() . '/owntone_airplay_last_attempt.txt';
-        $now = time();
-        if (file_exists($cooldownFile)) {
-            $lastAttempt = (int) file_get_contents($cooldownFile);
-            if ($now - $lastAttempt < 30) {
-                return;
+    $connected = [];
+    foreach ($groups as $g) {
+        $gid = $g['id'] ?? '';
+        $streamId = $g['stream_id'] ?? '';
+        foreach (($g['clients'] ?? []) as $c) {
+            if (!($c['connected'] ?? false)) {
+                continue;
             }
-        }
-        file_put_contents($cooldownFile, (string) $now);
-        restart_r1_speaker_services();
-
-        sleep(2);
-        $outputsData = owntone_get('/api/outputs');
-        $outputs = $outputsData['outputs'] ?? [];
-        $realAirplay = array_values(array_filter($outputs, function ($o) {
-            $type = strtolower($o['type'] ?? '');
-            return strpos($type, 'airplay') !== false || strpos($type, 'raop') !== false;
-        }));
-        if (empty($realAirplay)) {
-            return;
+            $name = $c['host']['name'] ?? '';
+            if ($name === 'Snapweb client' || $name === '') {
+                continue;
+            }
+            $connected[] = [
+                'client_id' => $c['id'] ?? '',
+                'name' => $name,
+                'group_id' => $gid,
+                'stream_id' => $streamId,
+            ];
         }
     }
 
-    apply_airplay_output_config($realAirplay);
+    $count = count($connected);
+    if ($count === 0) {
+        return;
+    }
+
+    usort($connected, static function (array $a, array $b): int {
+        return strcmp($a['name'], $b['name']);
+    });
+
+    if ($count >= 2) {
+        $first = $connected[0];
+        $second = $connected[1];
+
+        // If both speakers are in the same group, separate them so each can use its own channel stream.
+        if ($first['group_id'] === $second['group_id']) {
+            snapcast_rpc('Group.SetClients', [
+                'id' => $first['group_id'],
+                'clients' => [$first['client_id']],
+            ]);
+            $res = snapcast_rpc('Server.GetStatus');
+            $groups = $res['server']['groups'] ?? [];
+            foreach ($groups as $g) {
+                foreach (($g['clients'] ?? []) as $c) {
+                    if (($c['id'] ?? '') === $first['client_id']) {
+                        $first['group_id'] = $g['id'];
+                        $first['stream_id'] = $g['stream_id'] ?? '';
+                    } elseif (($c['id'] ?? '') === $second['client_id']) {
+                        $second['group_id'] = $g['id'];
+                        $second['stream_id'] = $g['stream_id'] ?? '';
+                    }
+                }
+            }
+        }
+
+        if ($first['stream_id'] !== 'Left') {
+            snapcast_rpc('Group.SetStream', ['id' => $first['group_id'], 'stream_id' => 'Left']);
+        }
+        if ($second['stream_id'] !== 'Right') {
+            snapcast_rpc('Group.SetStream', ['id' => $second['group_id'], 'stream_id' => 'Right']);
+        }
+    } else {
+        $sole = $connected[0];
+        if ($sole['stream_id'] !== 'Stereo') {
+            snapcast_rpc('Group.SetStream', ['id' => $sole['group_id'], 'stream_id' => 'Stereo']);
+        }
+    }
 }
 
 
@@ -2049,7 +2043,7 @@ function play_url_body(string $url, int $startAtSeconds, ?string $cachedAudioPat
 {
     stop_existing_pipeline();
     reset_confirmed_playing();
-    check_and_manage_airplay_outputs();
+    check_and_manage_snapcast_outputs();
 
     $oembed = fetch_youtube_oembed($url);
     $title = $oembed['title'] ?? '';
@@ -2395,7 +2389,7 @@ function advance_queue_if_finished(): void
 
         $player = owntone_get('/api/player');
         if (($player['state'] ?? '') === 'play') {
-            check_and_manage_airplay_outputs();
+            check_and_manage_snapcast_outputs();
         }
         $hasConfirmedPlaying = mark_confirmed_playing_if_active($player);
 

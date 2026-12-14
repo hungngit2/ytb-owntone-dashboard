@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Phicomm R1 Snapcast</string>
+    <string name="status_running">CONNECTED</string>
+    <string name="status_stopped">STOPPED</string>
+    <string name="server_host_hint">Snapserver IP (e.g. 10.0.1.100)</string>
+    <string name="host_id_hint">Client Name / Host ID (e.g. Phicomm R1)</string>
+    <string name="alsa_device_hint">ALSA Device (default: hw:2,0)</string>
+    <string name="btn_save_apply">Save &amp; Restart</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_clear_log">Clear Log</string>
+    <string name="chk_auto_boot">Auto-start on boot</string>
+</resources>

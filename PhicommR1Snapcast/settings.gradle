@@ -1,0 +1,2 @@
+rootProject.name = "PhicommR1Snapcast"
+include ':app'

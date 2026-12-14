@@ -1,0 +1,1 @@
+-keep class com.phicomm.r1.snapcast.** { *; }

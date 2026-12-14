@@ -1,0 +1,5 @@
+native_build/
+app/build/
+.gradle/
+local.properties
+*.apk
