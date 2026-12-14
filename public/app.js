@@ -477,6 +477,27 @@ function disconnectOwnToneLiveUpdates() {
   document.getElementById('ws-status').classList.remove('ws-connected');
 }
 
+// Shared POST helper for backend.php: checks HTTP status, parses JSON safely,
+// and forwards an optional AbortSignal so stale requests can be cancelled.
+async function postBackend(action, params = {}, { signal } = {}) {
+  const body = new URLSearchParams({ action, ...params });
+  const res = await fetch('backend.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error(`Request failed (${res.status})`);
+  }
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    throw new Error('Invalid JSON response from server');
+  }
+}
+
 function connectOwnToneLiveUpdates() {
   if (wsConnection || playerStatePollTimer) {
     return;
@@ -2922,24 +2943,37 @@ function formatTime(totalSeconds) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-async function refreshPlayerState() {
-  if (isLocalMode()) {
+let refreshPlayerInFlight = false;
+
+async function refreshPlayerState({ force = false } = {}) {
+  if (isLocalMode() || refreshPlayerInFlight) {
+    return;
+  }
+  if (!force && typeof document !== 'undefined' && document.hidden) {
     return;
   }
 
+  refreshPlayerInFlight = true;
   try {
     const [player, queue] = await Promise.all([
       owntoneApiPost('owntone_player'),
       owntoneApiPost('owntone_queue'),
     ]);
     applyPlayerState(mapPlayerResponse(player), mapQueueResponse(queue, player.item_id));
-    // Piggybacks on the websocket's own event cadence (fires on real OwnTone
-    // state changes) to also catch daemon-driven auto-advances, instead of
-    // polling separately.
     syncServerQueue();
   } catch (err) {
     document.getElementById('ws-status').classList.remove('ws-connected');
+  } finally {
+    refreshPlayerInFlight = false;
   }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !isLocalMode()) {
+      refreshPlayerState({ force: true });
+    }
+  });
 }
 
 let wsReconnectTimer = null;
@@ -3004,10 +3038,19 @@ function connectWebSocket() {
 }
 
 let suggestionSelectedIdx = -1;
+let suggestionAbortController = null;
 
 async function fetchSuggestions(query) {
+  if (suggestionAbortController) {
+    suggestionAbortController.abort();
+  }
+  suggestionAbortController = new AbortController();
+  const { signal } = suggestionAbortController;
   try {
-    const res = await fetch(`backend.php?action=get_suggestions&q=${encodeURIComponent(query)}`);
+    const res = await fetch(`backend.php?action=get_suggestions&q=${encodeURIComponent(query)}`, { signal });
+    if (!res.ok) {
+      return [];
+    }
     const data = await res.json();
     return Array.isArray(data) && Array.isArray(data[1]) ? data[1] : [];
   } catch (err) {
@@ -3036,7 +3079,8 @@ function renderSuggestions(suggestions) {
   suggestions.slice(0, 8).forEach((text, i) => {
     const div = document.createElement('div');
     div.className = 'suggestion-item';
-    div.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>${text}</span>`;
+    div.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span></span>`;
+    div.querySelector('span').textContent = text;
     div.addEventListener('click', () => {
       document.getElementById('search-input').value = text;
       submitSearch(text);

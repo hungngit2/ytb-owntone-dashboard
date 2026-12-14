@@ -330,7 +330,8 @@ function build_prefetch_stream_cmd(string $youtubeUrl): string
 function build_yt_dlp_duration_cmd(string $youtubeUrl): string
 {
     return sprintf(
-        'yt-dlp --no-playlist --skip-download --print duration %s 2>/dev/null',
+        '%s 15 yt-dlp --no-playlist --skip-download --print duration %s 2>/dev/null',
+        TIMEOUT_BIN,
         escapeshellarg($youtubeUrl)
     );
 }
@@ -480,14 +481,30 @@ function read_json_file(string $path): array
     return is_array($decoded) ? $decoded : [];
 }
 
-function write_json_file(array $data, string $path): void
+// Atomically writes encoded JSON to $path via a same-directory temp file + rename
+// so concurrent readers (queue-daemon.php, api_state) never observe truncated JSON.
+function write_json_atomic(string $path, string $encoded): void
 {
     $dir = dirname($path);
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
+    $tmp = @tempnam($dir, basename($path) . '.tmp.');
+    if ($tmp === false) {
+        file_put_contents($path, $encoded, LOCK_EX);
+        return;
+    }
+    if (file_put_contents($tmp, $encoded) !== false && @rename($tmp, $path)) {
+        @chmod($path, 0644);
+        return;
+    }
+    @unlink($tmp);
+    file_put_contents($path, $encoded, LOCK_EX);
+}
 
-    file_put_contents($path, json_encode(array_values($data)));
+function write_json_file(array $data, string $path): void
+{
+    write_json_atomic($path, (string) json_encode(array_values($data)));
 }
 
 function load_playlist(string $path = PLAYLIST_FILE): array
@@ -540,12 +557,7 @@ function load_queue_state(string $path = QUEUE_STATE_FILE): array
 
 function save_queue_state(array $items, int $currentIndex, bool $shuffle = false, string $repeat = 'off', string $path = QUEUE_STATE_FILE, bool $autoAdvance = true): void
 {
-    $dir = dirname($path);
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
-    }
-
-    file_put_contents($path, json_encode(['items' => $items, 'current_index' => $currentIndex, 'shuffle' => $shuffle, 'repeat' => $repeat, 'auto_advance' => $autoAdvance]));
+    write_json_atomic($path, (string) json_encode(['items' => $items, 'current_index' => $currentIndex, 'shuffle' => $shuffle, 'repeat' => $repeat, 'auto_advance' => $autoAdvance]));
 }
 
 function read_playback_progress_state(string $path = CONFIRMED_PLAYING_FILE): array
@@ -560,11 +572,7 @@ function read_playback_progress_state(string $path = CONFIRMED_PLAYING_FILE): ar
 
 function write_playback_progress_state(array $state, string $path = CONFIRMED_PLAYING_FILE): void
 {
-    $dir = dirname($path);
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
-    }
-    file_put_contents($path, json_encode($state));
+    write_json_atomic($path, (string) json_encode($state));
 }
 
 // Marks a fresh play attempt as "not yet confirmed playing" — called right
@@ -908,16 +916,44 @@ function apply_owntone_auth($ch): void
     }
 }
 
+// Shared cURL request helper with connect + total timeouts.
+function http_request(
+    string $url,
+    string $method = 'GET',
+    bool $withOwnToneAuth = false,
+    array $headers = [],
+    ?string $body = null,
+    int $timeoutSeconds = 5
+): array {
+    $ch = curl_init($url);
+    if ($ch === false) {
+        return ['status' => 0, 'body' => ''];
+    }
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $timeoutSeconds);
+    if ($method !== 'GET') {
+        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+    }
+    if ($body !== null) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+    }
+    if (!empty($headers)) {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    }
+    if ($withOwnToneAuth) {
+        apply_owntone_auth($ch);
+    }
+    $response = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ['status' => $status, 'body' => is_string($response) ? $response : ''];
+}
+
 function owntone_get(string $path): array
 {
-    $ch = curl_init(OWNTONE_BASE . $path);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-    apply_owntone_auth($ch);
-    $response = curl_exec($ch);
-    curl_close($ch);
-
-    $decoded = json_decode((string) $response, true);
+    $res = http_request(OWNTONE_BASE . $path, 'GET', true);
+    $decoded = json_decode($res['body'], true);
     return is_array($decoded) ? $decoded : [];
 }
 
@@ -935,36 +971,23 @@ function owntone_put(string $path): void
 
 function owntone_request(string $path, string $method): void
 {
-    $ch = curl_init(OWNTONE_BASE . $path);
-    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-    apply_owntone_auth($ch);
-    curl_exec($ch);
-    curl_close($ch);
+    http_request(OWNTONE_BASE . $path, $method, true);
 }
 
 function fetch_youtube_oembed(string $url): array
 {
-    $ch = curl_init('https://www.youtube.com/oembed?url=' . rawurlencode($url) . '&format=json');
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-    $response = curl_exec($ch);
-    curl_close($ch);
-
-    $decoded = json_decode((string) $response, true);
+    $res = http_request('https://www.youtube.com/oembed?url=' . rawurlencode($url) . '&format=json');
+    $decoded = json_decode($res['body'], true);
     return is_array($decoded) ? $decoded : [];
 }
 
 function fetch_url_bytes(string $url): string
 {
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-    $data = curl_exec($ch);
-    curl_close($ch);
-
-    return is_string($data) ? $data : '';
+    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+    if (!in_array($scheme, ['http', 'https'], true)) {
+        return '';
+    }
+    return http_request($url)['body'];
 }
 
 function handle_resolve_url(string $url): void
@@ -1263,7 +1286,7 @@ function handle_search(string $query): void
         YTDLP_BIN,
         escapeshellarg('ytsearch15:' . $query)
     );
-    $data = json_decode((string) shell_exec($cmd), true);
+    $data = json_decode(timed_shell_exec($cmd, 35), true);
     $entries = is_array($data) ? ($data['entries'] ?? []) : [];
     echo json_encode(['status' => 'ok', 'items' => flat_entries_to_items($entries)]);
 }
@@ -1312,7 +1335,7 @@ function handle_resolve_mix_playlist(string $url): void
         return;
     }
 
-    $json = (string) shell_exec(build_ytdlp_flat_playlist_cmd($url));
+    $json = timed_shell_exec(build_ytdlp_flat_playlist_cmd($url), 25);
     $data = json_decode($json, true);
     $entries = is_array($data) ? ($data['entries'] ?? []) : [];
 
@@ -1537,10 +1560,13 @@ function timed_shell_exec(string $cmd, int $timeoutSeconds = 20): string
         $numChanged = stream_select($read, $write, $except, 1);
         if ($numChanged > 0) {
             $output .= stream_get_contents($pipes[1]);
+            // Drain stderr too so a chatty subprocess can never fill the 64KB pipe buffer and deadlock.
+            stream_get_contents($pipes[2]);
         }
         $status = proc_get_status($process);
         if (!$status['running']) {
             $output .= stream_get_contents($pipes[1]);
+            stream_get_contents($pipes[2]);
             break;
         }
         if (time() - $startTime > $timeoutSeconds) {
@@ -1768,37 +1794,21 @@ function handle_owntone_resume(): void
 
 function owntone_request_status(string $path, string $method): int
 {
-    $ch = curl_init(OWNTONE_BASE . $path);
-    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-    apply_owntone_auth($ch);
-    curl_exec($ch);
-    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return $status;
+    return http_request(OWNTONE_BASE . $path, $method, true)['status'];
 }
 
 function owntone_put_json(string $path, array $data): void
 {
-    $ch = curl_init(OWNTONE_BASE . $path);
-    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'PUT');
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
-    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-    apply_owntone_auth($ch);
-    curl_exec($ch);
-    curl_close($ch);
+    http_request(OWNTONE_BASE . $path, 'PUT', true, ['Content-Type: application/json'], (string) json_encode($data));
 }
 
 function restart_r1_speaker_services(): void
 {
     $speakers = ['10.0.1.1', '10.0.1.2'];
     foreach ($speakers as $ip) {
-        @shell_exec("adb connect {$ip}:5555 2>&1");
-        @shell_exec("adb -s {$ip}:5555 shell \"am force-stop com.autodlna || true\" 2>&1");
-        @shell_exec("adb -s {$ip}:5555 shell \"am force-stop com.example.echoservice || true\" 2>&1");
+        @shell_exec(TIMEOUT_BIN . " 5 adb connect {$ip}:5555 2>&1");
+        @shell_exec(TIMEOUT_BIN . " 5 adb -s {$ip}:5555 shell \"am force-stop com.autodlna || true\" 2>&1");
+        @shell_exec(TIMEOUT_BIN . " 5 adb -s {$ip}:5555 shell \"am force-stop com.example.echoservice || true\" 2>&1");
     }
 }
 

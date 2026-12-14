@@ -26,12 +26,18 @@ class YtbCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
         )
         self.client = client
-        self.last_poll = dt_util.utcnow()
+        self.last_position_update = dt_util.utcnow()
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             data = await self.client.state()
-            self.last_poll = dt_util.utcnow()
+            prev = self.data or {}
+            if (
+                not self.data
+                or data.get("progress_ms") != prev.get("progress_ms")
+                or data.get("state") != prev.get("state")
+            ):
+                self.last_position_update = dt_util.utcnow()
             return data
         except YtbApiError as err:
             raise UpdateFailed(str(err)) from err

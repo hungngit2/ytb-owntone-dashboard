@@ -16,7 +16,9 @@ from homeassistant.components.media_player import (
     SearchMediaQuery,
 )
 from homeassistant.components.media_player.const import MediaClass
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, entity_platform
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
@@ -45,7 +47,7 @@ def _is_youtube(text: str) -> bool:
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    async_add_entities([YtbMediaPlayer(hass.data[DOMAIN][entry.entry_id], entry.entry_id)])
+    async_add_entities([YtbMediaPlayer(entry.runtime_data, entry.entry_id)])
     platform = entity_platform.async_get_current_platform()
     platform.async_register_entity_service(
         "add_to_playlist",
@@ -76,7 +78,7 @@ class YtbMediaPlayer(CoordinatorEntity[YtbCoordinator], MediaPlayerEntity):
     def __init__(self, coordinator: YtbCoordinator, entry_id: str) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = entry_id
-        self._attr_device_info = {"identifiers": {(DOMAIN, entry_id)}, "name": "YouTube OwnTone"}
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry_id)}, name="YouTube OwnTone")
 
     # --- state ---------------------------------------------------------
     @property
@@ -138,7 +140,9 @@ class YtbMediaPlayer(CoordinatorEntity[YtbCoordinator], MediaPlayerEntity):
 
     @property
     def media_position_updated_at(self) -> datetime | None:
-        return self.coordinator.last_poll
+        if self.state != MediaPlayerState.PLAYING:
+            return None
+        return self.coordinator.last_position_update
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -148,36 +152,33 @@ class YtbMediaPlayer(CoordinatorEntity[YtbCoordinator], MediaPlayerEntity):
         }
 
     # --- transport -------------------------------------------------------
-    async def _refresh(self) -> None:
+    async def _call(self, coro) -> None:
+        try:
+            await coro
+        except YtbApiError as err:
+            raise HomeAssistantError(str(err)) from err
         await self.coordinator.async_request_refresh()
 
     async def async_media_play(self) -> None:
-        await self.coordinator.client.resume()
-        await self._refresh()
+        await self._call(self.coordinator.client.resume())
 
     async def async_media_pause(self) -> None:
-        await self.coordinator.client.pause()
-        await self._refresh()
+        await self._call(self.coordinator.client.pause())
 
     async def async_media_stop(self) -> None:
-        await self.coordinator.client.stop()
-        await self._refresh()
+        await self._call(self.coordinator.client.stop())
 
     async def async_media_seek(self, position: float) -> None:
-        await self.coordinator.client.seek(int(position))
-        await self._refresh()
+        await self._call(self.coordinator.client.seek(int(position)))
 
     async def async_set_volume_level(self, volume: float) -> None:
-        await self.coordinator.client.set_volume(round(volume * 100))
-        await self._refresh()
+        await self._call(self.coordinator.client.set_volume(round(volume * 100)))
 
     async def async_set_shuffle(self, shuffle: bool) -> None:
-        await self.coordinator.client.set_shuffle(shuffle)
-        await self._refresh()
+        await self._call(self.coordinator.client.set_shuffle(shuffle))
 
     async def async_set_repeat(self, repeat: RepeatMode) -> None:
-        await self.coordinator.client.set_repeat(HA_TO_REPEAT[repeat])
-        await self._refresh()
+        await self._call(self.coordinator.client.set_repeat(HA_TO_REPEAT[repeat]))
 
     async def _step(self, delta: int) -> None:
         queue = self._data.get("queue", [])
@@ -193,12 +194,13 @@ class YtbMediaPlayer(CoordinatorEntity[YtbCoordinator], MediaPlayerEntity):
             elif new < 0:
                 new = len(queue) - 1 if self.repeat == RepeatMode.ALL else 0
         if new is None:
-            await self.coordinator.client.stop()
+            await self._call(self.coordinator.client.stop())
         else:
-            await self.coordinator.client.play_queue(
-                queue, new, self.shuffle, HA_TO_REPEAT[self.repeat]
+            await self._call(
+                self.coordinator.client.play_queue(
+                    queue, new, self.shuffle, HA_TO_REPEAT[self.repeat]
+                )
             )
-        await self._refresh()
 
     async def async_media_next_track(self) -> None:
         await self._step(1)
@@ -233,8 +235,7 @@ class YtbMediaPlayer(CoordinatorEntity[YtbCoordinator], MediaPlayerEntity):
 
     async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
         items, index = await self._resolve_items(media_id)
-        await self.coordinator.client.play_queue(items, index, self.shuffle, HA_TO_REPEAT[self.repeat])
-        await self._refresh()
+        await self._call(self.coordinator.client.play_queue(items, index, self.shuffle, HA_TO_REPEAT[self.repeat]))
 
     async def async_add_to_playlist(self, playlist: str, url: str) -> None:
         item = await self.coordinator.client.resolve_url(url)

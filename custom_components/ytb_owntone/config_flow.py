@@ -24,20 +24,23 @@ class YtbConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            url = user_input[CONF_URL].rstrip("/")
-            await self.async_set_unique_id(url)
-            self._abort_if_unique_id_configured()
-            client = YtbApiClient(async_get_clientsession(self.hass), url, user_input.get(CONF_TOKEN, ""))
-            try:
-                await client.state()
-            except YtbAuthError:
-                errors["base"] = "invalid_auth"
-            except YtbApiError:
+            url = user_input[CONF_URL].strip().rstrip("/")
+            if not url.startswith(("http://", "https://")):
                 errors["base"] = "cannot_connect"
             else:
-                return self.async_create_entry(
-                    title="YouTube OwnTone", data={**user_input, CONF_URL: url}
-                )
+                await self.async_set_unique_id(url)
+                self._abort_if_unique_id_configured()
+                client = YtbApiClient(async_get_clientsession(self.hass), url, user_input.get(CONF_TOKEN, ""))
+                try:
+                    await client.state()
+                except YtbAuthError:
+                    errors["base"] = "invalid_auth"
+                except YtbApiError:
+                    errors["base"] = "cannot_connect"
+                else:
+                    return self.async_create_entry(
+                        title="YouTube OwnTone", data={**user_input, CONF_URL: url}
+                    )
         schema = vol.Schema(
             {
                 vol.Required(CONF_URL): str,

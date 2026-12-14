@@ -17,6 +17,16 @@ ALLOWED_ACTIONS = frozenset({
 })
 
 _ISO_DUR_RE = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$")
+_ACTION_TIMEOUTS: dict[str, float] = {
+    "api_state": 5.0,
+    "last_search": 5.0,
+    "cache_search": 5.0,
+    "playlists_list": 5.0,
+    "resolve_mix_playlist": 40.0,
+    "resolve_url": 135.0,
+    "play_queue": 135.0,
+    "search": 35.0,
+}
 
 
 def _fmt_iso_duration(iso: str) -> str:
@@ -57,7 +67,7 @@ class YtbApiClient:
                 self._endpoint,
                 data=payload,
                 headers=self._headers,
-                timeout=aiohttp.ClientTimeout(total=150),
+                timeout=aiohttp.ClientTimeout(total=_ACTION_TIMEOUTS.get(action, 15.0)),
             ) as resp:
                 if resp.status in (401, 403):
                     raise YtbAuthError("Invalid token")
@@ -188,8 +198,6 @@ class YtbApiClient:
                          startIndex=index, shuffle=int(shuffle))
         if repeat != "off":
             await self.set_repeat(repeat)
-        if shuffle:
-            await self.set_shuffle(True)
 
     async def pause(self) -> None:
         await self._post("owntone_pause")
