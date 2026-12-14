@@ -2489,7 +2489,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__ || (php_sapi_name()
         $items = json_decode((string) ($_POST['items'] ?? '[]'), true);
         handle_play_queue(
             is_array($items) ? $items : [],
-            (int) ($_POST['startIndex'] ?? 0),
+            (int) ($_POST['startIndex'] ?? $_POST['index'] ?? 0),
             (bool) ($_POST['shuffle'] ?? false),
             (int) ($_POST['repeat'] ?? 0)
         );
